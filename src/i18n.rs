@@ -27,6 +27,7 @@ pub fn pcwstr(wide: &[u16]) -> PCWSTR {
 pub enum Language {
     English,
     German,
+    Russian,
 }
 
 impl Language {
@@ -35,6 +36,7 @@ impl Language {
         match self {
             Language::English => "en",
             Language::German => "de",
+            Language::Russian => "ru",
         }
     }
 
@@ -42,6 +44,7 @@ impl Language {
     pub fn from_code(code: &str) -> Self {
         match code {
             "de" => Language::German,
+            "ru" => Language::Russian,
             _ => Language::English,
         }
     }
@@ -51,12 +54,13 @@ impl Language {
         match self {
             Language::English => "English",
             Language::German => "Deutsch",
+            Language::Russian => "Русский",
         }
     }
 
     /// Get all supported languages
     pub fn all() -> &'static [Language] {
-        &[Language::English, Language::German]
+        &[Language::English, Language::German, Language::Russian]
     }
 }
 
@@ -75,6 +79,7 @@ pub fn t(key: &str) -> &'static str {
     match current() {
         Language::English => en(key),
         Language::German => de(key),
+        Language::Russian => ru(key),
     }
 }
 
@@ -82,10 +87,12 @@ pub fn t(key: &str) -> &'static str {
 pub fn weekday(index: usize) -> &'static str {
     const EN_DAYS: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
     const DE_DAYS: [&str; 7] = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
+    const RU_DAYS: [&str; 7] = ["Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье"];
 
     let days = match current() {
         Language::English => &EN_DAYS,
         Language::German => &DE_DAYS,
+        Language::Russian => &RU_DAYS,
     };
     days.get(index).unwrap_or(&"Unknown")
 }
@@ -95,10 +102,12 @@ pub fn weekday(index: usize) -> &'static str {
 pub fn weekday_short(index: usize) -> &'static str {
     const EN_DAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
     const DE_DAYS: [&str; 7] = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
+    const RU_DAYS: [&str; 7] = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
 
     let days = match current() {
         Language::English => &EN_DAYS,
         Language::German => &DE_DAYS,
+        Language::Russian => &RU_DAYS,
     };
     days.get(index).unwrap_or(&"?")
 }
@@ -595,6 +604,254 @@ fn de(key: &str) -> &'static str {
         "wizard.success.cmd4" => "/help - Alle Befehle anzeigen",
 
         // Fallback to English
-        _ => en(key),
+        _ => ru(key),
+    }
+}
+
+// ============================================================================
+// Russian strings
+// ============================================================================
+
+fn ru(key: &str) -> &'static str {
+    match key {
+        // ----- Window Titles -----
+        "window.settings" => "Настройки экранного времени",
+        "window.passcode" => "Введите код доступа",
+        "window.stats" => "Статистика за сегодня",
+        "window.blocking" => "Время экрана - Время вышло!",
+        "window.about" => "О программе",
+
+        // ----- Settings Dialog - Section Titles -----
+        "settings.daily_limits" => "Ежедневные лимиты времени (минуты)",
+        "settings.warning1" => "Первое предупреждение",
+        "settings.warning2" => "Второе предупреждение",
+        "settings.blocking_message" => "Сообщение при блокировке экрана",
+        "settings.passcode" => "Изменить код доступа (оставьте пустым, чтобы сохранить)",
+        "settings.telegram" => "Telegram Bot",
+        "settings.lock_screen" => "Блокировка экрана",
+        "settings.idle" => "Обнаружение бездействия",
+        "settings.language" => "Язык",
+
+        // ----- Settings Dialog - Labels -----
+        "settings.minutes_before" => "Минут до:",
+        "settings.message" => "Сообщение:",
+        "settings.current" => "Текущий:",
+        "settings.new" => "Новый:",
+        "settings.confirm" => "Подтвердить:",
+        "settings.enable_telegram" => "Включить Telegram Bot",
+        "settings.bot_token" => "Токен бота:",
+        "settings.chat_id" => "ID чата:",
+        "settings.setup_wizard" => "Мастер настройки...",
+        "settings.shutdown_timeout" => "Времени до выключения:",
+        "settings.auto_pause_idle" => "Авто-пауза при бездействии",
+        "settings.idle_timeout" => "Время бездействия (мин):",
+
+        // ----- Settings Dialog - Buttons -----
+        "button.save" => "Сохранить",
+        "button.cancel" => "Отмена",
+        "button.ok" => "ОK",
+        "button.close" => "Закрыть",
+        "button.reset_timer" => "Сбросить время",
+
+        // ----- Settings Dialog - Messages -----
+        "settings.error.current_incorrect" => "Текущий код доступа неверен!",
+        "settings.error.passcode_length" => "Новый код доступа должен содержать ровно 4 цифры!",
+        "settings.error.passcode_mismatch" => "Новый код доступа и подтверждение не совпадают!",
+        "settings.success.saved" => "Настройки успешно сохранены!",
+        "settings.error" => "Ошибка",
+        "settings.success" => "Настройки",
+
+        // ----- Passcode Dialog -----
+        "passcode.subtitle" => "Введите 4-значный код для продолжения",
+        "passcode.incorrect" => "Неверный код",
+
+        // ----- Stats Dialog -----
+        "stats.title" => "Статистика за сегодня",
+        "stats.day" => "День:",
+        "stats.daily_limit" => "Дневной лимит:",
+        "stats.time_used" => "Использованное время:",
+        "stats.time_remaining" => "Оставшееся время:",
+        "stats.pause_mode" => "Режим паузы",
+        "stats.pause_used" => "Использованная пауза:",
+        "stats.pause_remaining" => "Оставшаяся пауза:",
+        "stats.pauses_today" => "Пауз за сегодня:",
+        "stats.log" => "Журнал событий:",
+        "stats.pause_disabled" => "Обратите внимание: функция паузы отключена",
+        "stats.timer_reset" => "Таймер был сброшен до дневного лимита.",
+        "stats.timer_reset_title" => "Таймер сброшен",
+
+        // ----- Tray Menu -----
+        "tray.tooltip" => "Screen Time Manager",
+        "tray.stats" => "Статистика за сегодня...",
+        "tray.settings" => "Настройки...",
+        "tray.extend_15" => "Продлить на 15 мин",
+        "tray.extend_45" => "Продлить на 45 мин",
+        "tray.resume" => "Возобновить таймер",
+        "tray.pause_idle" => "Пауза (Бездействие)",
+        "tray.pause_disabled" => "Пауза (Отключена)",
+        "tray.pause_budget_used" => "Пауза (Бюджет исчерпан)",
+        "tray.pause_time_low" => "Пауза (Время слишком мало)",
+        "tray.idle_paused" => "Бездействие: Приостановлено",
+        "tray.show_warning" => "Показать предупреждение (5s)",
+        "tray.show_blocking" => "Показать блокирующий оверлей",
+        "tray.about" => "О программе",
+        "tray.quit" => "Выйти",
+
+        // ----- Blocking Screen -----
+        "blocking.times_up" => "Время вышло!",
+        "blocking.limit_reached" => "Достигнут лимит экранного времени",
+        "blocking.extend_label" => "Продлить время (требуется код доступа):",
+        "blocking.passcode_label" => "Введите код доступа для разблокировки:",
+        "blocking.incorrect" => "Неверный код доступа!"
+        "blocking.shutdown_in" => "Выключение через:",
+        "blocking.shutdown_now" => "Выключение сейчас:",
+        "blocking.time_exceeded" => "Лимит времени превышен",
+        "blocking.extend_15" => "+15 минут",
+        "blocking.extend_30" => "+30 минут",
+        "blocking.extend_60" => "+60 минут",
+        "blocking.unlock" => "Разблокировать",
+        "blocking.shutdown" => "Выключить",
+        "blocking.confirm_shutdown" => "Вы уверены, что хотите выключить компьютер?",
+        "blocking.confirm_title" => "Подтверждение выключения",
+        "blocking.screen_locked" => "Экран заблокирован",
+
+        // ----- About Dialog -----
+        "about.text" => "Screen Time Manager v1.0.40\n\nПриложение для родительского контроля, позволяющее управлять временем, проводимым за экраном.\n\n(c) Simon Pamies",
+
+        // ----- Pause Reasons -----
+        "pause.disabled" => "Пауза отключена",
+        "pause.budget_exhausted" => "Дневной лимит пауз исчерпан",
+        "pause.cooldown" => "Cooldown активен",
+        "pause.min_active" => "Требуется больше активного времени",
+        "pause.time_too_low" => "Время слишком мало для паузы",
+
+        // ----- Telegram Bot - Command Descriptions -----
+        "tg.cmd.start" => "Запустить бота",
+        "tg.cmd.status" => "Показать оставшееся время и статус",
+        "tg.cmd.time" => "Быстрая проверка времени",
+        "tg.cmd.extend" => "Увеличить время на минуты (например, /extend 30)",
+        "tg.cmd.reduce" => "Уменьшить время на минуты (например, /reduce 30)",
+        "tg.cmd.pause" => "Приостановить таймер",
+        "tg.cmd.resume" => "Возобновить таймер",
+        "tg.cmd.history" => "Показать активность пауз за сегодня",
+        "tg.cmd.msg" => "Показать сообщение на экране (например, /msg Сделай домашнее задание!)",
+        "tg.cmd.lock" => "Заблокировать экран",
+        "tg.cmd.stop" => "Заблокировать экран (алиас)",
+        "tg.cmd.reset" => "Сбросить таймер до дневного лимита",
+        "tg.cmd.e30" => "Увеличить на 30 минут",
+        "tg.cmd.e60" => "Увеличить на 60 минут",
+        "tg.cmd.e120" => "Увеличить на 120 минут",
+        "tg.cmd.chatid" => "Получить ID чата для настройки",
+        "tg.cmd.help" => "Показать это сообщение помощи",
+
+        // ----- Telegram Bot - Responses -----
+        "tg.status.header" => "Статус экранного времени",
+        "tg.status.remaining" => "Оставшееся время:",
+        "tg.status.paused" => "Приостановлен:",
+        "tg.status.pause_budget" => "Лимит пауз:",
+        "tg.status.yes" => "Да",
+        "tg.status.no" => "Нет",
+        "tg.status.idle" => "Да (простой)",
+
+        "tg.extend.specify_positive" => "Пожалуйста, укажите положительное количество минут",
+        "tg.extend.max_120" => "Максимальное увеличение — 120 минут",
+        "tg.extend.success" => "Увеличено на {} минут\nОставшееся время:",
+
+        "tg.reduce.specify_positive" => "Пожалуйста, укажите положительное количество минут",
+        "tg.reduce.max_120" => "Максимальное уменьшение — 120 минут",
+        "tg.reduce.not_enough" => "Невозможно уменьшить — недостаточно времени",
+        "tg.reduce.success" => "Уменьшено на {} минут\nОставшееся время:",
+
+        "tg.pause.already_paused" => "Таймер уже приостановлен. Используйте /resume для продолжения.",
+        "tg.pause.idle_paused" => "Таймер уже приостановлен (в режиме простоя). Он автоматически возобновится при обнаружении ввода.",
+        "tg.pause.success" => "Таймер приостановлен",
+        "tg.pause.failed" => "Таймер не был приостановлен (неожидаемое состояние)",
+        "tg.pause.cannot" => "Невозможно приостановить:",
+
+        "tg.resume.idle_auto" => "Таймер находится в режиме простоя. Он автоматически возобновится при обнаружении ввода.",
+        "tg.resume.not_paused" => "Таймер не приостановлен",
+        "tg.resume.success" => "Таймер возобновлен",
+        "tg.resume.failed" => "Таймер все еще приостановлен (неожидаемое состояние)",
+        "tg.resume.cannot" => "Невозможно возобновить:",
+
+        "tg.history.header" => "Активность за сегодня",
+        "tg.history.uptime" => "Время работы:",
+        "tg.history.pause_used" => "Использовано пауз:",
+        "tg.history.no_events" => "Сегодня не было событий пауз",
+
+        "tg.msg.provide" => "Пожалуйста, укажите сообщение, например: /msg Сделай домашнее задание!",
+        "tg.msg.shown" => "Сообщение показано:",
+
+        "tg.reset.success" => "Сброс таймера до дневного лимита",
+        "tg.reset.remaining" => "Оставшееся время:",
+
+        "tg.lock.success" => "Экран заблокирован",
+
+        "tg.error.unknown_cmd" => "Неизвестная команда. Используйте /help для просмотра доступных команд.",
+        "tg.error.unauthorized" => "Неавторизован. Этот бот настроен для конкретного пользователя.",
+        "tg.error.no_admin" => "Админ не настроен. Пожалуйста, установите ваш chat ID в настройках.",
+        "tg.chatid.your_id" => "Ваш ID чата:",
+
+        "tg.notify.started" => "Screen Time Manager запущен",
+        "tg.notify.shutdown" => "Screen Time Manager завершает работу",
+
+        // ----- Telegram Setup Wizard -----
+        "wizard.title" => "Telegram Setup Wizard",
+        "wizard.step" => "Шаг",
+        "wizard.of" => "из",
+        "wizard.next" => "Вперед",
+        "wizard.back" => "Назад",
+        "wizard.finish" => "Завершить",
+        "wizard.cancel" => "Отмена",
+        "wizard.skip" => "Пропустить",
+
+        // Step 1: Welcome
+        "wizard.welcome.title" => "Удаленный контроль через Telegram",
+        "wizard.welcome.desc1" => "Контроль Screen Time Manager с вашего телефона!",
+        "wizard.welcome.desc2" => "С помощью Telegram вы можете:",
+        "wizard.welcome.feature1" => "Проверять оставшееся время",
+        "wizard.welcome.feature2" => "Удаленно увеличивать или уменьшать время",
+        "wizard.welcome.feature3" => "Мгновенная блокировка экрана",
+        "wizard.welcome.feature4" => "Получение уведомлений",
+        "wizard.welcome.ready" => "Давайте настроим его в 3 простых шагах!",
+
+        // Step 2: Create Bot
+        "wizard.bot.title" => "Создайте своего бота",
+        "wizard.bot.step1" => "1. Откройте Telegram на своем телефоне или ПК",
+        "wizard.bot.step2" => "2. Найдите  @BotFather",
+        "wizard.bot.step3" => "3. Отправьте сообщение:  /newbot",
+        "wizard.bot.step4" => "4. Выберите имя (напр., \"Дневной лимит ребенка\")",
+        "wizard.bot.step5" => "5. Придумайте имя на латинице, заканчивающееся на 'bot'",
+        "wizard.bot.step6" => "6. BotFather выдаст вам токен - скопируйте его!",
+        "wizard.bot.hint" => "Токен выглядит так: 123456789:ABCdef...",
+
+        // Step 3: Enter Token
+        "wizard.token.title" => "Введите токен вашего бота",
+        "wizard.token.label" => "Вставьте токен из BotFather:",
+        "wizard.token.placeholder" => "123456789:ABCdefGHI...",
+        "wizard.token.invalid" => "Это не похоже на действительный токен",
+        "wizard.token.valid" => "Токен выглядит правильно!",
+
+        // Step 4: Connect
+        "wizard.connect.title" => "Подключитесь к вашему боту",
+        "wizard.connect.step1" => "1. Откройте Telegram",
+        "wizard.connect.step2" => "2. Найдите ваш нового бота",
+        "wizard.connect.step3" => "3. Нажмите START или отправьте любое сообщение",
+        "wizard.connect.waiting" => "Ожидание вашего сообщения...",
+        "wizard.connect.detected" => "Подключение обнаружено!",
+        "wizard.connect.chatid" => "Ваш ID чата:",
+
+        // Step 5: Success
+        "wizard.success.title" => "Настройка завершена!",
+        "wizard.success.desc" => "Ваш Telegram-бот готов к использованию.",
+        "wizard.success.test" => "Тестовое сообщение было отправлено на ваш телефон.",
+        "wizard.success.commands" => "Попробуйте эти команды в Telegram:",
+        "wizard.success.cmd1" => "/status - Проверить оставшееся время",
+        "wizard.success.cmd2" => "/extend 30 - Добавить 30 минут",
+        "wizard.success.cmd3" => "/lock - Заблокировать экран",
+        "wizard.success.cmd4" => "/help - Посмотреть все команды",
+
+        // Fallback - return empty string for unknown keys (should not happen in practice)
+        _ => "",
     }
 }
