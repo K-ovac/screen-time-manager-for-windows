@@ -45,6 +45,7 @@ fn step_for(unix_time: u64) -> u64 {
 }
 
 /// The code shown by an authenticator app at `unix_time`.
+#[allow(dead_code)] // used by the tests
 pub fn code_at(secret: &[u8], unix_time: u64) -> String {
     format!("{:0width$}", hotp(secret, step_for(unix_time)), width = DIGITS as usize)
 }

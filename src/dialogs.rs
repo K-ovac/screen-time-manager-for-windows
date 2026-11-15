@@ -35,12 +35,15 @@ const ID_NEW_PASSCODE: i32 = 2111;
 const ID_CONFIRM_PASSCODE: i32 = 2112;
 const ID_LANGUAGE_COMBO: i32 = 2120;
 const ID_TELEGRAM_WIZARD: i32 = 2130;
+const ID_APPLY_ALL_DAYS: i32 = 2140;
+const ID_OFFLINE_CODES: i32 = 2141;
 
 // Settings dialog state
 static mut SETTINGS_EDIT_HANDLES: Option<SettingsEditHandles> = None;
 
 struct SettingsEditHandles {
     daily_limits: [HWND; 7],
+    apply_all_days: HWND,
     warning1_minutes: HWND,
     warning1_message: HWND,
     warning2_minutes: HWND,
@@ -325,6 +328,66 @@ pub unsafe fn verify_passcode_for_quit(parent_hwnd: HWND) -> bool {
     DIALOG_RESULT.unwrap_or(false)
 }
 
+/// Keep the day fields consistent with the "all days = Monday" checkbox:
+/// when checked, Monday's value is copied to the other days and those fields are
+/// greyed out; when unchecked they are editable again.
+unsafe fn sync_all_days_raw(days: &[HWND; 7], checkbox: HWND) {
+    let checked = !checkbox.0.is_null()
+        && SendMessageW(checkbox, BM_GETCHECK, WPARAM(0), LPARAM(0)).0 == 1;
+
+    let monday = days[0];
+    let mut buffer = [0u16; 16];
+    let len = if monday.0.is_null() { 0 } else { GetWindowTextW(monday, &mut buffer) as usize };
+    let value: Vec<u16> = buffer[..len].iter().copied().chain(std::iter::once(0)).collect();
+
+    for &h in days.iter().skip(1) {
+        if h.0.is_null() {
+            continue;
+        }
+        if checked {
+            let _ = SetWindowTextW(h, PCWSTR(value.as_ptr()));
+        }
+        let _ = EnableWindow(h, !checked);
+    }
+}
+
+unsafe fn sync_all_days(handles: &SettingsEditHandles) {
+    sync_all_days_raw(&handles.daily_limits, handles.apply_all_days);
+}
+
+/// Show the offline-code key (creating it on first use) and offer to replace it.
+/// Settings are only reachable after the passcode, so showing the key here is safe.
+unsafe fn show_offline_codes_dialog(parent: HWND) {
+    let title = i18n::wide("offline.title");
+    let secret = crate::offline_code::get_or_create_secret();
+    if secret.is_empty() {
+        let msg = i18n::wide("offline.error");
+        MessageBoxW(parent, PCWSTR(msg.as_ptr()), PCWSTR(title.as_ptr()), MB_OK | MB_ICONERROR);
+        return;
+    }
+
+    let text = i18n::t("offline.info").replace("{}", &crate::offline_code::format_secret(&secret));
+    let wide = i18n::to_wide(&text);
+    let answer = MessageBoxW(
+        parent,
+        PCWSTR(wide.as_ptr()),
+        PCWSTR(title.as_ptr()),
+        MB_YESNO | MB_ICONINFORMATION | MB_DEFBUTTON2,
+    );
+
+    if answer == IDYES {
+        let new_secret = crate::offline_code::regenerate_secret();
+        if new_secret.is_empty() {
+            let msg = i18n::wide("offline.error");
+            MessageBoxW(parent, PCWSTR(msg.as_ptr()), PCWSTR(title.as_ptr()), MB_OK | MB_ICONERROR);
+            return;
+        }
+        let text = i18n::t("offline.new_key").replace("{}", &crate::offline_code::format_secret(&new_secret));
+        let wide = i18n::to_wide(&text);
+        MessageBoxW(parent, PCWSTR(wide.as_ptr()), PCWSTR(title.as_ptr()), MB_OK | MB_ICONINFORMATION);
+    }
+}
+
 /// Show the settings dialog
 pub unsafe fn show_settings_dialog(parent_hwnd: HWND) {
     let dialog_class = w!("ScreenTimeSettingsDialog");
@@ -398,6 +461,7 @@ pub unsafe fn show_settings_dialog(parent_hwnd: HWND) {
                 y_pos += scale(22);
 
                 let mut daily_handles: [HWND; 7] = [HWND::default(); 7];
+                let mut apply_all_hwnd = HWND::default();
 
                 // Create day controls in pairs (two columns per row)
                 // Row 0: Monday (0), Tuesday (1)
@@ -452,10 +516,29 @@ pub unsafe fn show_settings_dialog(parent_hwnd: HWND) {
                             SetWindowTextW(h, PCWSTR(wide.as_ptr())).ok();
                             daily_handles[i2] = h;
                         }
+                    } else {
+                        // Sunday's row has a free second column: "all days = Monday"
+                        let all_text = i18n::wide("settings.all_days_monday");
+                        let all_chk = CreateWindowExW(
+                            WINDOW_EX_STYLE(0), w!("BUTTON"), PCWSTR(all_text.as_ptr()),
+                            WS_CHILD | WS_VISIBLE | WINDOW_STYLE(BS_AUTOCHECKBOX as u32),
+                            scale(210), y_pos + scale(1), scale(175), scale(22), hwnd,
+                            HMENU(ID_APPLY_ALL_DAYS as _), hinstance, None,
+                        );
+                        if let Ok(h) = all_chk {
+                            SendMessageW(h, WM_SETFONT, WPARAM(label_font.0 as usize), LPARAM(1));
+                            if get_setting("limit_all_days").as_deref() == Some("1") {
+                                SendMessageW(h, BM_SETCHECK, WPARAM(1), LPARAM(0));
+                            }
+                            apply_all_hwnd = h;
+                        }
                     }
 
                     y_pos += scale(24);
                 }
+
+                // Apply the checkbox state (copy Monday, grey out the rest)
+                sync_all_days_raw(&daily_handles, apply_all_hwnd);
 
                 // ===== Warning 1 Section =====
                 y_pos += scale(10);
@@ -772,6 +855,15 @@ pub unsafe fn show_settings_dialog(parent_hwnd: HWND) {
                     SetWindowTextW(h, PCWSTR(wide.as_ptr())).ok();
                     lock_timeout_hwnd = h;
                 }
+                // Offline one-time codes (for when Telegram is unreachable)
+                let offline_text = i18n::wide("settings.offline_codes");
+                let offline_btn = CreateWindowExW(
+                    WINDOW_EX_STYLE(0), w!("BUTTON"), PCWSTR(offline_text.as_ptr()),
+                    WS_CHILD | WS_VISIBLE | WINDOW_STYLE(BS_PUSHBUTTON as u32),
+                    scale(255), y_pos - scale(1), scale(130), scale(24), hwnd,
+                    HMENU(ID_OFFLINE_CODES as _), hinstance, None,
+                );
+                if let Ok(h) = offline_btn { SendMessageW(h, WM_SETFONT, WPARAM(label_font.0 as usize), LPARAM(1)); }
                 y_pos += scale(24);
 
                 // ===== Idle Detection Section =====
@@ -847,6 +939,7 @@ pub unsafe fn show_settings_dialog(parent_hwnd: HWND) {
 
                 SETTINGS_EDIT_HANDLES = Some(SettingsEditHandles {
                     daily_limits: daily_handles,
+                    apply_all_days: apply_all_hwnd,
                     warning1_minutes: w1_min_hwnd,
                     warning1_message: w1_msg_hwnd,
                     warning2_minutes: w2_min_hwnd,
@@ -868,8 +961,20 @@ pub unsafe fn show_settings_dialog(parent_hwnd: HWND) {
             }
             WM_COMMAND => {
                 let id = (wparam.0 & 0xFFFF) as i32;
+                let notification = ((wparam.0 >> 16) & 0xFFFF) as u32;
 
-                if id == ID_SETTINGS_SAVE {
+                if id == ID_APPLY_ALL_DAYS && notification == BN_CLICKED {
+                    if let Some(ref handles) = SETTINGS_EDIT_HANDLES {
+                        sync_all_days(handles);
+                    }
+                } else if id == ID_SETTINGS_BASE && notification == EN_CHANGE {
+                    // Monday's field edited: mirror it while "all days = Monday" is on
+                    if let Some(ref handles) = SETTINGS_EDIT_HANDLES {
+                        sync_all_days(handles);
+                    }
+                } else if id == ID_OFFLINE_CODES && notification == BN_CLICKED {
+                    show_offline_codes_dialog(hwnd);
+                } else if id == ID_SETTINGS_SAVE {
                     if let Some(ref handles) = SETTINGS_EDIT_HANDLES {
                         // Handle passcode change first
                         let mut current_pass = String::new();
@@ -924,14 +1029,24 @@ pub unsafe fn show_settings_dialog(parent_hwnd: HWND) {
                         }
 
                         // Save other settings
+                        let all_days = !handles.apply_all_days.0.is_null()
+                            && SendMessageW(handles.apply_all_days, BM_GETCHECK, WPARAM(0), LPARAM(0)).0 == 1;
+                        let mut monday_value = String::new();
                         for (i, &edit_hwnd) in handles.daily_limits.iter().enumerate() {
                             if !edit_hwnd.0.is_null() {
                                 let mut buffer = [0u16; 16];
                                 let len = GetWindowTextW(edit_hwnd, &mut buffer);
-                                let value = String::from_utf16_lossy(&buffer[..len as usize]);
+                                let mut value = String::from_utf16_lossy(&buffer[..len as usize]);
+                                if i == 0 {
+                                    monday_value = value.clone();
+                                } else if all_days {
+                                    // "all days = Monday": every day gets Monday's value
+                                    value = monday_value.clone();
+                                }
                                 set_setting(WEEKDAY_KEYS[i], &value);
                             }
                         }
+                        set_setting("limit_all_days", if all_days { "1" } else { "0" });
 
                         // If today's limit was lowered, cap remaining time to the new limit
                         {

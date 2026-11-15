@@ -11,13 +11,15 @@ Confirmed to be effectively blocking Fortnite, Roblox and Minecraft.
 ## What It Does
 
 - **Daily Time Limits** - Set different limits for each day (e.g., 2 hours on school days, 4 hours on weekends)
-- **Timer Display** - A small timer in the corner shows remaining time
+- **Timer Display** - A discreet timer sits in the bottom-right corner, just above where Windows draws its "Activate Windows" watermark. It looks like plain text; move the mouse over it and it gets a solid background
 - **Warnings** - Alerts your child before time runs out ("10 minutes left!")
 - **Screen Block** - When time's up, the screen is blocked until you enter the passcode
 - **Extra Time** - Grant +15, +30, or +60 minutes when needed
 - **Pause Feature** - Kids can pause the timer for breaks (with built-in limits to prevent abuse)
 - **Shut Down Option** - Shut down the computer directly from the lock screen
 - **Works on All Monitors** - Blocks all connected screens
+- **One Account Only** - Can be tied to the child's Windows account, so it never limits the parent (see below)
+- **Offline Codes** - One-time 6-digit codes from an authenticator app unlock the PC without internet or Telegram
 
 ---
 
@@ -91,6 +93,10 @@ You can monitor and control screen time from your phone using Telegram. This is 
 - `/pause` - Pause the timer
 - `/resume` - Resume the timer
 - `/history` - See today's pause activity
+- `/today` - Limit for today, time used and time left
+- `/whitelist 90` - Lesson mode: lift the limit for 90 minutes (max 240), the timer stands still. `/whitelist off` ends it early
+- `/block` - Lock the screen right now (same as `/lock`)
+- `/menu` - Show buttons for the most common actions. The same buttons appear under `/status`, `/time` and `/today`
 
 **Setup (one-time):**
 
@@ -103,6 +109,29 @@ You can monitor and control screen time from your phone using Telegram. This is 
 7. Paste your bot token and chat ID, then enable the bot
 
 Once configured, only you can control the bot - it ignores messages from anyone else.
+
+---
+
+## Offline Codes (no internet, no Telegram)
+
+If the PC is offline or Telegram is unreachable, you can still extend time without telling your child the passcode:
+
+1. Open **Settings...** and click **Offline codes...** next to the lock screen timeout. A secret key is shown.
+2. Add the key to an authenticator app on your phone (Google Authenticator, Aegis, 2FAS, ...) as a **time-based** key: 6 digits, 30 seconds, SHA-1.
+3. When the PC is locked, read the current 6-digit code to your child. They type it into the passcode field instead of the passcode and press an extend button.
+
+Each code works only once. Keep the phone's clock correct (automatic time). **Create a new key** from the same dialog if you suspect it leaked.
+
+---
+
+## Only for the Child's Windows Account
+
+If the PC has separate accounts for you and your child, the app should only run for the child's. Tell it which one:
+
+- **With the installer:** run `install.ps1 -ChildUser kid` (or enter the name when asked). The scheduled task is then created for that account only.
+- **Manually:** put the account name in `%ProgramData%\ScreenTimeManager\allowed_user.txt`, or start the app with `screen-time-manager.exe --user kid`.
+
+In any other account the app exits immediately, silently. The name is the Windows user name (what `whoami` shows after the backslash), not the display name or e-mail. If nothing is configured the app behaves as before and runs for everyone.
 
 ---
 
