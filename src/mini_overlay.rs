@@ -6,11 +6,11 @@ use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicPtr, Ordering};
 use windows::{
     core::w,
     Win32::{
-        Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM},
+        Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
         Graphics::Gdi::{
             BeginPaint, CreateFontW, CreateSolidBrush, DeleteObject, EndPaint, FillRect,
-            InvalidateRect, SelectObject, SetBkMode, SetTextColor, DrawTextW,
-            DT_CENTER, DT_SINGLELINE, DT_VCENTER, FW_BOLD, PAINTSTRUCT, TRANSPARENT,
+            InvalidateRect, PtInRect, SelectObject, SetBkMode, SetTextColor, DrawTextW,
+            DT_RIGHT, DT_SINGLELINE, DT_VCENTER, FW_NORMAL, PAINTSTRUCT, TRANSPARENT,
         },
         System::SystemInformation::GetTickCount,
         UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO},
@@ -36,13 +36,65 @@ pub static SESSION_ACTIVE_SECONDS: AtomicI32 = AtomicI32::new(0);
 // Idle detection state (independent from manual pause)
 pub static IS_IDLE_PAUSED: AtomicBool = AtomicBool::new(false);
 
+/// True while the mouse pointer is over the overlay (it then gets a solid background)
+pub static MINI_HOVER: AtomicBool = AtomicBool::new(false);
+
 /// Timer ID for updating the mini overlay
 pub const TIMER_MINI_UPDATE: usize = 10;
+/// Timer ID for hover detection (the window is click-through, so it gets no mouse messages)
+pub const TIMER_MINI_HOVER: usize = 11;
 
 /// Mini overlay base dimensions (at 96 DPI / 100% scaling)
-const MINI_WIDTH_BASE: i32 = 140;
-const MINI_HEIGHT_BASE: i32 = 36;
-const MINI_MARGIN_BASE: i32 = 10;
+const MINI_WIDTH_BASE: i32 = 150;
+const MINI_HEIGHT_BASE: i32 = 30;
+/// Gap to the right edge of the work area
+const MINI_MARGIN_RIGHT_BASE: i32 = 20;
+/// Distance from the bottom of the work area (= top of the taskbar). Chosen so the timer
+/// sits just above the "Activate Windows" watermark, if there is one. Tweak to taste.
+const MINI_ABOVE_BOTTOM_BASE: i32 = 110;
+
+/// Background colour that is made fully transparent in the normal (non-hover) state.
+/// Must differ from every colour used for text.
+const COLOR_KEY: u32 = 0x00010101;
+/// Text opacity in the normal state (0-255) and window opacity while hovered
+const ALPHA_IDLE: u8 = 175;
+const ALPHA_HOVER: u8 = 200;
+
+/// Work area of the primary monitor (screen minus taskbar)
+unsafe fn work_area() -> RECT {
+    let mut r: RECT = zeroed();
+    let ok = SystemParametersInfoW(
+        SPI_GETWORKAREA,
+        0,
+        Some(&mut r as *mut RECT as *mut std::ffi::c_void),
+        SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+    )
+    .is_ok();
+    if !ok {
+        r = RECT {
+            left: 0,
+            top: 0,
+            right: GetSystemMetrics(SM_CXSCREEN),
+            bottom: GetSystemMetrics(SM_CYSCREEN),
+        };
+    }
+    r
+}
+
+/// Normal state: only the text is visible (background keyed out), like the
+/// Windows activation watermark. Hover: the solid, slightly see-through box.
+unsafe fn apply_visual_mode(hwnd: HWND, hovered: bool) {
+    if hovered {
+        let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), ALPHA_HOVER, LWA_ALPHA);
+    } else {
+        let _ = SetLayeredWindowAttributes(
+            hwnd,
+            COLORREF(COLOR_KEY),
+            ALPHA_IDLE,
+            LWA_COLORKEY | LWA_ALPHA,
+        );
+    }
+}
 
 /// Create the mini overlay window
 pub unsafe fn create_mini_overlay(hinstance: windows::Win32::Foundation::HMODULE) {
@@ -51,13 +103,11 @@ pub unsafe fn create_mini_overlay(hinstance: windows::Win32::Foundation::HMODULE
     // Apply DPI scaling to dimensions
     let mini_width = scale(MINI_WIDTH_BASE);
     let mini_height = scale(MINI_HEIGHT_BASE);
-    let mini_margin = scale(MINI_MARGIN_BASE);
+    let work = work_area();
 
-    let screen_width = GetSystemMetrics(SM_CXSCREEN);
-
-    // Position in top-right corner
-    let x = screen_width - mini_width - mini_margin;
-    let y = mini_margin;
+    // Bottom-right corner of the work area, slightly above the activation watermark
+    let x = work.right - mini_width - scale(MINI_MARGIN_RIGHT_BASE);
+    let y = work.bottom - scale(MINI_ABOVE_BOTTOM_BASE) - mini_height;
 
     let ex_style = WS_EX_TOPMOST | WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT;
 
@@ -77,9 +127,8 @@ pub unsafe fn create_mini_overlay(hinstance: windows::Win32::Foundation::HMODULE
     )
     .expect("Failed to create mini overlay window");
 
-    // Set transparency (slightly see-through)
-    SetLayeredWindowAttributes(hwnd, COLORREF(0), 200, LWA_ALPHA)
-        .expect("Failed to set layered window attributes");
+    // Text-only look until the pointer hovers over it
+    apply_visual_mode(hwnd, false);
 
     MINI_OVERLAY_HWND.store(hwnd.0, Ordering::SeqCst);
 }
@@ -98,6 +147,8 @@ pub unsafe fn show_mini_overlay() {
 
     // Update every second
     let _ = SetTimer(hwnd, TIMER_MINI_UPDATE, 1000, None);
+    // Hover detection
+    let _ = SetTimer(hwnd, TIMER_MINI_HOVER, 100, None);
 }
 
 /// Hide the mini overlay
@@ -110,6 +161,10 @@ pub unsafe fn hide_mini_overlay() {
     MINI_OVERLAY_VISIBLE.store(false, Ordering::SeqCst);
 
     let _ = KillTimer(hwnd, TIMER_MINI_UPDATE);
+    let _ = KillTimer(hwnd, TIMER_MINI_HOVER);
+    if MINI_HOVER.swap(false, Ordering::SeqCst) {
+        apply_visual_mode(hwnd, false);
+    }
     let _ = ShowWindow(hwnd, SW_HIDE);
 }
 
@@ -151,8 +206,8 @@ fn get_time_color(seconds: i32) -> u32 {
         // Orange when less than 5 minutes
         COLOR_ACCENT
     } else {
-        // White otherwise
-        COLOR_TEXT_WHITE
+        // Soft light grey otherwise (stays unobtrusive, like a watermark)
+        0x00E6E6E6
     }
 }
 
@@ -375,9 +430,13 @@ pub unsafe extern "system" fn mini_overlay_proc(
 
             let paused = IS_PAUSED.load(Ordering::SeqCst);
             let idle_paused = IS_IDLE_PAUSED.load(Ordering::SeqCst);
+            let hovered = MINI_HOVER.load(Ordering::SeqCst);
 
-            // Background color changes when paused
-            let bg_color = if paused {
+            // Normal state: paint the key colour (-> fully transparent, only the text
+            // remains). Hover: the solid box, whose colour changes when paused.
+            let bg_color = if !hovered {
+                COLOR_KEY
+            } else if paused {
                 0x00332200 // Brownish when manually paused
             } else if idle_paused {
                 0x00333333 // Grey when idle-paused
@@ -411,25 +470,37 @@ pub unsafe extern "system" fn mini_overlay_proc(
                 (time_str, color)
             };
 
-            // Draw time (scaled font, ClearType quality = 5)
+            // Draw time. ClearType needs an opaque background; on the keyed-out
+            // background plain anti-aliasing (4) avoids coloured fringes.
+            let quality: u32 = if hovered { 5 } else { 4 };
             let hfont = CreateFontW(
-                scale(22), 0, 0, 0,
-                FW_BOLD.0 as i32,
-                0, 0, 0, 0, 0, 0, 5, 0,
-                w!("Consolas"),
+                scale(20), 0, 0, 0,
+                FW_NORMAL.0 as i32,
+                0, 0, 0, 0, 0, 0, quality, 0,
+                w!("Segoe UI"),
             );
 
             let old_font = SelectObject(hdc, hfont);
-            SetTextColor(hdc, COLORREF(color));
             SetBkMode(hdc, TRANSPARENT);
 
-            let wide_text: Vec<u16> = display_text.encode_utf16().collect();
-            DrawTextW(
-                hdc,
-                &mut wide_text.clone(),
-                &mut rect,
-                DT_CENTER | DT_VCENTER | DT_SINGLELINE,
-            );
+            let mut wide_text: Vec<u16> = display_text.encode_utf16().collect();
+            // Right-aligned with a small inner padding
+            rect.right -= scale(6);
+
+            if !hovered {
+                // Thin dark shadow keeps the text readable on light wallpapers
+                let mut shadow_rect = RECT {
+                    left: rect.left + 1,
+                    top: rect.top + 1,
+                    right: rect.right + 1,
+                    bottom: rect.bottom + 1,
+                };
+                SetTextColor(hdc, COLORREF(0x00303030));
+                DrawTextW(hdc, &mut wide_text, &mut shadow_rect, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+            }
+
+            SetTextColor(hdc, COLORREF(color));
+            DrawTextW(hdc, &mut wide_text, &mut rect, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
 
             SelectObject(hdc, old_font);
             let _ = DeleteObject(hfont);
@@ -437,7 +508,24 @@ pub unsafe extern "system" fn mini_overlay_proc(
             let _ = EndPaint(hwnd, &ps);
             LRESULT(0)
         }
+        WM_ERASEBKGND => {
+            // WM_PAINT paints the whole client area itself; erasing with the class
+            // brush first would make the transparent state flicker.
+            LRESULT(1)
+        }
         WM_TIMER => {
+            if wparam.0 == TIMER_MINI_HOVER {
+                let mut pt: POINT = zeroed();
+                let mut win_rect: RECT = zeroed();
+                let inside = GetCursorPos(&mut pt).is_ok()
+                    && GetWindowRect(hwnd, &mut win_rect).is_ok()
+                    && PtInRect(&win_rect, pt).as_bool();
+                if inside != MINI_HOVER.swap(inside, Ordering::SeqCst) {
+                    apply_visual_mode(hwnd, inside);
+                    let _ = InvalidateRect(hwnd, None, true);
+                }
+                return LRESULT(0);
+            }
             if wparam.0 == TIMER_MINI_UPDATE {
                 let paused = IS_PAUSED.load(Ordering::SeqCst);
                 let idle_paused = IS_IDLE_PAUSED.load(Ordering::SeqCst);
