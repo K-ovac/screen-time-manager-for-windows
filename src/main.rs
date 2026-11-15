@@ -12,9 +12,11 @@ mod dialogs;
 mod dpi;
 mod i18n;
 mod mini_overlay;
+mod offline_code;
 mod overlay;
 mod telegram;
 mod tray;
+mod user_check;
 
 use std::mem::zeroed;
 use windows::{
@@ -39,6 +41,13 @@ use tray::{add_tray_icon, remove_tray_icon, window_proc};
 use std::sync::atomic::Ordering;
 
 fn main() {
+    // Only run for the configured (child's) Windows account. Done before anything
+    // else, so that another account never grabs the single-instance mutex or
+    // shows the "already running" box while the child's session is active.
+    if !user_check::is_allowed_user() {
+        return;
+    }
+
     unsafe {
         // Set DPI awareness before creating any windows
         let _ = SetProcessDpiAwareness(PROCESS_PER_MONITOR_DPI_AWARE);

@@ -24,10 +24,16 @@ windows = { version = "0.58", features = [
     "Win32_Security",
     "Win32_Storage_FileSystem",
     "Win32_UI_HiDpi",
+    "Win32_System_WindowsProgramming",
 ] }
 
 # SQLite database
 rusqlite = { version = "0.32", features = ["bundled"] }
+
+# Offline one-time codes (TOTP, RFC 6238)
+hmac = "0.12"
+sha1 = "0.10"
+getrandom = "0.2"
 
 # For finding app data directories
 dirs = "5.0"

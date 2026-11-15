@@ -31,6 +31,9 @@ if ($process) {
 Write-Host "Removing scheduled task..." -ForegroundColor White
 Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false
 
+# Remove the account restriction file written by install.ps1
+Remove-Item -Path (Join-Path $env:ProgramData "ScreenTimeManager") -Recurse -Force -ErrorAction SilentlyContinue
+
 Write-Host ""
 Write-Host "Uninstallation complete!" -ForegroundColor Green
 Write-Host ""

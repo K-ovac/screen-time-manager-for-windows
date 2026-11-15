@@ -284,6 +284,11 @@ unsafe fn check_blocking_passcode() -> bool {
                 return true;
             }
         }
+
+        // One-time 6-digit code from the parent's authenticator app (works offline)
+        if entered.len() == 6 && crate::offline_code::verify_and_consume(&entered) {
+            return true;
+        }
     }
     false
 }
@@ -407,7 +412,7 @@ pub unsafe extern "system" fn blocking_overlay_proc(
 
             if let Some(e) = edit {
                 BLOCKING_EDIT_HWND.store(e.0, Ordering::SeqCst);
-                SendMessageW(e, EM_SETLIMITTEXT, WPARAM(4), LPARAM(0));
+                SendMessageW(e, EM_SETLIMITTEXT, WPARAM(6), LPARAM(0));
 
                 let hfont = CreateFontW(
                     scale(28), 0, 0, 0,
