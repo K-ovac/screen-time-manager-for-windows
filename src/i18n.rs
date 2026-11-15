@@ -618,7 +618,7 @@ fn ru(key: &str) -> &'static str {
         "window.settings" => "Настройки экранного времени",
         "window.passcode" => "Введите код доступа",
         "window.stats" => "Статистика за сегодня",
-        "window.blocking" => "Время экрана - Время вышло!",
+        "window.blocking" => "Экранное время — время вышло!",
         "window.about" => "О программе",
 
         // ----- Settings Dialog - Section Titles -----
@@ -642,14 +642,14 @@ fn ru(key: &str) -> &'static str {
         "settings.bot_token" => "Токен бота:",
         "settings.chat_id" => "ID чата:",
         "settings.setup_wizard" => "Мастер настройки...",
-        "settings.shutdown_timeout" => "Времени до выключения:",
+        "settings.shutdown_timeout" => "Время до выключения:",
         "settings.auto_pause_idle" => "Авто-пауза при бездействии",
         "settings.idle_timeout" => "Время бездействия (мин):",
 
         // ----- Settings Dialog - Buttons -----
         "button.save" => "Сохранить",
         "button.cancel" => "Отмена",
-        "button.ok" => "ОK",
+        "button.ok" => "ОК",
         "button.close" => "Закрыть",
         "button.reset_timer" => "Сбросить время",
 
@@ -692,8 +692,8 @@ fn ru(key: &str) -> &'static str {
         "tray.pause_budget_used" => "Пауза (Бюджет исчерпан)",
         "tray.pause_time_low" => "Пауза (Время слишком мало)",
         "tray.idle_paused" => "Бездействие: Приостановлено",
-        "tray.show_warning" => "Показать предупреждение (5s)",
-        "tray.show_blocking" => "Показать блокирующий оверлей",
+        "tray.show_warning" => "Показать предупреждение (5 с)",
+        "tray.show_blocking" => "Показать экран блокировки",
         "tray.about" => "О программе",
         "tray.quit" => "Выйти",
 
@@ -702,9 +702,9 @@ fn ru(key: &str) -> &'static str {
         "blocking.limit_reached" => "Достигнут лимит экранного времени",
         "blocking.extend_label" => "Продлить время (требуется код доступа):",
         "blocking.passcode_label" => "Введите код доступа для разблокировки:",
-        "blocking.incorrect" => "Неверный код доступа!"
+        "blocking.incorrect" => "Неверный код доступа!",
         "blocking.shutdown_in" => "Выключение через:",
-        "blocking.shutdown_now" => "Выключение сейчас:",
+        "blocking.shutdown_now" => "ВЫКЛЮЧЕНИЕ ЧЕРЕЗ:",
         "blocking.time_exceeded" => "Лимит времени превышен",
         "blocking.extend_15" => "+15 минут",
         "blocking.extend_30" => "+30 минут",
@@ -721,7 +721,7 @@ fn ru(key: &str) -> &'static str {
         // ----- Pause Reasons -----
         "pause.disabled" => "Пауза отключена",
         "pause.budget_exhausted" => "Дневной лимит пауз исчерпан",
-        "pause.cooldown" => "Cooldown активен",
+        "pause.cooldown" => "Действует перерыв между паузами",
         "pause.min_active" => "Требуется больше активного времени",
         "pause.time_too_low" => "Время слишком мало для паузы",
 
@@ -751,24 +751,24 @@ fn ru(key: &str) -> &'static str {
         "tg.status.pause_budget" => "Лимит пауз:",
         "tg.status.yes" => "Да",
         "tg.status.no" => "Нет",
-        "tg.status.idle" => "Да (простой)",
+        "tg.status.idle" => "Да (бездействие)",
 
         "tg.extend.specify_positive" => "Пожалуйста, укажите положительное количество минут",
         "tg.extend.max_120" => "Максимальное увеличение — 120 минут",
-        "tg.extend.success" => "Увеличено на {} минут\nОставшееся время:",
+        "tg.extend.success" => "Увеличено на {} мин\nОставшееся время: ",
 
         "tg.reduce.specify_positive" => "Пожалуйста, укажите положительное количество минут",
         "tg.reduce.max_120" => "Максимальное уменьшение — 120 минут",
         "tg.reduce.not_enough" => "Невозможно уменьшить — недостаточно времени",
-        "tg.reduce.success" => "Уменьшено на {} минут\nОставшееся время:",
+        "tg.reduce.success" => "Уменьшено на {} мин\nОставшееся время: ",
 
         "tg.pause.already_paused" => "Таймер уже приостановлен. Используйте /resume для продолжения.",
-        "tg.pause.idle_paused" => "Таймер уже приостановлен (в режиме простоя). Он автоматически возобновится при обнаружении ввода.",
+        "tg.pause.idle_paused" => "Таймер уже приостановлен (из-за бездействия). Он автоматически возобновится при обнаружении ввода.",
         "tg.pause.success" => "Таймер приостановлен",
         "tg.pause.failed" => "Таймер не был приостановлен (неожидаемое состояние)",
         "tg.pause.cannot" => "Невозможно приостановить:",
 
-        "tg.resume.idle_auto" => "Таймер находится в режиме простоя. Он автоматически возобновится при обнаружении ввода.",
+        "tg.resume.idle_auto" => "Таймер на паузе из-за бездействия. Он автоматически возобновится при обнаружении ввода.",
         "tg.resume.not_paused" => "Таймер не приостановлен",
         "tg.resume.success" => "Таймер возобновлен",
         "tg.resume.failed" => "Таймер все еще приостановлен (неожидаемое состояние)",
@@ -776,7 +776,7 @@ fn ru(key: &str) -> &'static str {
 
         "tg.history.header" => "Активность за сегодня",
         "tg.history.uptime" => "Время работы:",
-        "tg.history.pause_used" => "Использовано пауз:",
+        "tg.history.pause_used" => "Пауза использована:",
         "tg.history.no_events" => "Сегодня не было событий пауз",
 
         "tg.msg.provide" => "Пожалуйста, укажите сообщение, например: /msg Сделай домашнее задание!",
@@ -788,7 +788,7 @@ fn ru(key: &str) -> &'static str {
         "tg.lock.success" => "Экран заблокирован",
 
         "tg.error.unknown_cmd" => "Неизвестная команда. Используйте /help для просмотра доступных команд.",
-        "tg.error.unauthorized" => "Неавторизован. Этот бот настроен для конкретного пользователя.",
+        "tg.error.unauthorized" => "Доступ запрещён. Этот бот настроен для конкретного пользователя.",
         "tg.error.no_admin" => "Админ не настроен. Пожалуйста, установите ваш chat ID в настройках.",
         "tg.chatid.your_id" => "Ваш ID чата:",
 
@@ -796,7 +796,7 @@ fn ru(key: &str) -> &'static str {
         "tg.notify.shutdown" => "Screen Time Manager завершает работу",
 
         // ----- Telegram Setup Wizard -----
-        "wizard.title" => "Telegram Setup Wizard",
+        "wizard.title" => "Мастер настройки Telegram",
         "wizard.step" => "Шаг",
         "wizard.of" => "из",
         "wizard.next" => "Вперед",
@@ -835,7 +835,7 @@ fn ru(key: &str) -> &'static str {
         // Step 4: Connect
         "wizard.connect.title" => "Подключитесь к вашему боту",
         "wizard.connect.step1" => "1. Откройте Telegram",
-        "wizard.connect.step2" => "2. Найдите ваш нового бота",
+        "wizard.connect.step2" => "2. Найдите вашего нового бота",
         "wizard.connect.step3" => "3. Нажмите START или отправьте любое сообщение",
         "wizard.connect.waiting" => "Ожидание вашего сообщения...",
         "wizard.connect.detected" => "Подключение обнаружено!",

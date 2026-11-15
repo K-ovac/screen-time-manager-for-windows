@@ -313,7 +313,7 @@ fn cmd_time() -> String {
         "🟢"
     };
 
-    format!("{} {}:{:02} remaining", emoji, mins, secs)
+    format!("{} {} {}:{:02}", emoji, i18n::t("tg.status.remaining"), mins, secs)
 }
 
 fn cmd_extend(minutes: i32) -> String {
@@ -336,10 +336,8 @@ fn cmd_extend(minutes: i32) -> String {
     let new_mins = remaining / 60;
     let new_secs = remaining % 60;
 
-    format!("✅ {} {} min\n{} {}:{:02}",
-        i18n::t("tg.extend.success").replace("{}", ""),
-        minutes,
-        i18n::t("tg.status.remaining"),
+    format!("✅ {}{}:{:02}",
+        i18n::t("tg.extend.success").replace("{}", &minutes.to_string()),
         new_mins, new_secs)
 }
 
@@ -367,10 +365,8 @@ fn cmd_reduce(minutes: i32) -> String {
     let new_mins = remaining / 60;
     let new_secs = remaining % 60;
 
-    format!("⏬ {} {} min\n{} {}:{:02}",
-        i18n::t("tg.reduce.success").replace("{}", ""),
-        minutes,
-        i18n::t("tg.status.remaining"),
+    format!("⏬ {}{}:{:02}",
+        i18n::t("tg.reduce.success").replace("{}", &minutes.to_string()),
         new_mins, new_secs)
 }
 

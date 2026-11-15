@@ -382,10 +382,7 @@ pub unsafe fn show_settings_dialog(parent_hwnd: HWND) {
                     }
                     // Select current language
                     let current_lang = i18n::current();
-                    let index = match current_lang {
-                        Language::English => 0,
-                        Language::German => 1,
-                    };
+                    let index = Language::all().iter().position(|l| *l == current_lang).unwrap_or(0);
                     SendMessageW(h, CB_SETCURSEL, WPARAM(index), LPARAM(0));
                     lang_combo_hwnd = h;
                 }
@@ -1042,10 +1039,10 @@ pub unsafe fn show_settings_dialog(parent_hwnd: HWND) {
                         // Save language setting
                         if !handles.language.0.is_null() {
                             let sel = SendMessageW(handles.language, CB_GETCURSEL, WPARAM(0), LPARAM(0));
-                            let lang = match sel.0 {
-                                1 => Language::German,
-                                _ => Language::English,
-                            };
+                            let lang = Language::all()
+                                .get(sel.0.max(0) as usize)
+                                .copied()
+                                .unwrap_or(Language::English);
                             i18n::set_language(lang);
                         }
                     }
