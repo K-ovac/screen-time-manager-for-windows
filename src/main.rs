@@ -17,6 +17,7 @@ mod overlay;
 mod telegram;
 mod tray;
 mod user_check;
+mod whitelist;
 
 use std::mem::zeroed;
 use windows::{
@@ -138,8 +139,11 @@ fn main() {
         // Show the mini overlay with remaining time
         show_mini_overlay();
 
+        // Restore a lesson/whitelist period that is still running
+        whitelist::load_from_db();
+
         // If time is already exhausted, show blocking overlay immediately
-        if remaining <= 0 {
+        if remaining <= 0 && !whitelist::is_active() {
             let msg = database::get_blocking_message();
             blocking::show_blocking_overlay(&msg);
         }

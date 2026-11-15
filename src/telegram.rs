@@ -4,7 +4,9 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 use teloxide::prelude::*;
+use teloxide::dispatching::dialogue::GetChatId;
 use teloxide::error_handlers::LoggingErrorHandler;
+use teloxide::types::{InlineKeyboardButton, InlineKeyboardMarkup};
 use teloxide::utils::command::BotCommands;
 
 use crate::blocking;
@@ -12,6 +14,7 @@ use crate::database;
 use crate::i18n;
 use crate::mini_overlay;
 use crate::overlay;
+use crate::whitelist;
 
 /// Shutdown signal for graceful termination
 pub static BOT_SHUTDOWN: AtomicBool = AtomicBool::new(false);
@@ -47,6 +50,14 @@ enum Command {
     Lock,
     #[command(description = "Lock the screen (alias)")]
     Stop,
+    #[command(description = "Lock the screen right now (alias of /lock)")]
+    Block,
+    #[command(description = "Today: limit, used and remaining time")]
+    Today,
+    #[command(description = "No limit for N minutes, e.g. /whitelist 90 (/whitelist off to end)")]
+    Whitelist(String),
+    #[command(description = "Show control buttons")]
+    Menu,
     #[command(description = "Reset timer to daily limit")]
     Reset,
     #[command(description = "Extend by 30 minutes")]
@@ -127,6 +138,9 @@ async fn run_bot(token: String, admin_chat_id: Option<i64>) {
         let _ = bot.send_message(ChatId(chat_id), i18n::t("tg.notify.started")).await;
     }
 
+    // Show the command list in Telegram's "/" menu (best effort)
+    let _ = bot.set_my_commands(Command::bot_commands()).await;
+
     // Command handler
     let command_handler = Update::filter_message()
         .filter_command::<Command>()
@@ -162,10 +176,15 @@ async fn run_bot(token: String, admin_chat_id: Option<i64>) {
             Ok(())
         });
 
-    // Combine handlers - commands first, then fallback
+    // Inline keyboard buttons
+    let callback_handler = Update::filter_callback_query()
+        .endpoint(move |bot: Bot, q: CallbackQuery| handle_callback(bot, q, admin_chat_id));
+
+    // Combine handlers - commands first, then fallback, then button presses
     let handler = dptree::entry()
         .branch(command_handler)
-        .branch(fallback_handler);
+        .branch(fallback_handler)
+        .branch(callback_handler);
 
     // Create dispatcher with default error handler that logs errors
     let mut dispatcher = Dispatcher::builder(bot, handler)
@@ -230,6 +249,12 @@ async fn handle_command(
         return Ok(());
     }
 
+    // Status-like replies come with the control buttons attached
+    let with_buttons = matches!(
+        cmd,
+        Command::Status | Command::Time | Command::Today | Command::Menu
+    );
+
     let response = match cmd {
         Command::Start => unreachable!(), // Handled above
         Command::Status => cmd_status(),
@@ -242,6 +267,10 @@ async fn handle_command(
         Command::Msg(text) => cmd_msg(&text),
         Command::Lock => cmd_lock(),
         Command::Stop => cmd_lock(),
+        Command::Block => cmd_lock(),
+        Command::Today => cmd_today(),
+        Command::Whitelist(arg) => cmd_whitelist(&arg),
+        Command::Menu => i18n::t("tg.menu.title").to_string(),
         Command::Reset => cmd_reset(),
         Command::E30 => cmd_extend(30),
         Command::E60 => cmd_extend(60),
@@ -250,7 +279,73 @@ async fn handle_command(
         Command::Help => Command::descriptions().to_string(),
     };
 
-    bot.send_message(msg.chat.id, response).await?;
+    if with_buttons {
+        bot.send_message(msg.chat.id, response)
+            .reply_markup(control_keyboard())
+            .await?;
+    } else {
+        bot.send_message(msg.chat.id, response).await?;
+    }
+    Ok(())
+}
+
+/// Buttons shown under /status, /time, /today and /menu
+fn control_keyboard() -> InlineKeyboardMarkup {
+    let b = |label: &str, data: &str| InlineKeyboardButton::callback(label.to_string(), data.to_string());
+    InlineKeyboardMarkup::new(vec![
+        vec![b("➕ 15", "ext:15"), b("➕ 30", "ext:30"), b("➕ 60", "ext:60")],
+        vec![b(i18n::t("tg.btn.today"), "today"), b(i18n::t("tg.btn.lock"), "lock")],
+        vec![b(i18n::t("tg.btn.pause"), "pause"), b(i18n::t("tg.btn.resume"), "resume")],
+        vec![b(i18n::t("tg.btn.lesson60"), "wl:60"), b(i18n::t("tg.btn.lesson120"), "wl:120")],
+        vec![b(i18n::t("tg.btn.lesson_off"), "wl:off")],
+    ])
+}
+
+/// Handle a press on one of the inline buttons
+async fn handle_callback(bot: Bot, q: CallbackQuery, admin_chat_id: Option<i64>) -> ResponseResult<()> {
+    // Same rule as for commands: only the configured chat may control the PC
+    let authorized = match (admin_chat_id, q.chat_id()) {
+        (Some(admin), Some(chat)) => chat.0 == admin,
+        _ => false,
+    };
+    if !authorized {
+        bot.answer_callback_query(q.id.clone())
+            .text(i18n::t("tg.error.unauthorized"))
+            .show_alert(true)
+            .await?;
+        return Ok(());
+    }
+
+    let response = match q.data.as_deref().unwrap_or("") {
+        "ext:15" => cmd_extend(15),
+        "ext:30" => cmd_extend(30),
+        "ext:60" => cmd_extend(60),
+        "today" => cmd_today(),
+        "lock" => cmd_lock(),
+        "pause" => cmd_pause(),
+        "resume" => cmd_resume(),
+        "wl:60" => cmd_whitelist("60"),
+        "wl:120" => cmd_whitelist("120"),
+        "wl:off" => cmd_whitelist("off"),
+        _ => {
+            bot.answer_callback_query(q.id.clone()).await?;
+            return Ok(());
+        }
+    };
+
+    // Pop-up with the result, so a press always gives visible feedback
+    bot.answer_callback_query(q.id.clone())
+        .text(response.chars().take(190).collect::<String>())
+        .await?;
+
+    // Also refresh the message that carries the buttons. Telegram refuses an
+    // edit that changes nothing; that is harmless, so errors are ignored.
+    if let Some(message) = q.regular_message() {
+        let _ = bot
+            .edit_message_text(message.chat.id, message.id, response)
+            .reply_markup(control_keyboard())
+            .await;
+    }
     Ok(())
 }
 
@@ -476,6 +571,8 @@ fn cmd_reset() -> String {
 }
 
 fn cmd_lock() -> String {
+    // An explicit lock wins over lesson mode
+    whitelist::cancel();
     let message = database::get_blocking_message();
 
     unsafe {
@@ -483,6 +580,98 @@ fn cmd_lock() -> String {
     }
 
     format!("🔒 {}", i18n::t("tg.lock.success"))
+}
+
+/// "1:05:09" or "5:09"
+fn fmt_clock(seconds: i32) -> String {
+    let s = seconds.max(0);
+    let (h, m, sec) = (s / 3600, (s % 3600) / 60, s % 60);
+    if h > 0 {
+        format!("{}:{:02}:{:02}", h, m, sec)
+    } else {
+        format!("{}:{:02}", m, sec)
+    }
+}
+
+/// /today - limit for today, time used and remaining
+fn cmd_today() -> String {
+    let weekday = database::get_current_weekday();
+    let limit_seconds = (database::get_daily_limit(weekday) * 60) as i32;
+    let remaining = blocking::get_remaining_seconds().max(0);
+    // Same definition as the stats window: limit minus what is left
+    let used = (limit_seconds - remaining).max(0);
+
+    let emoji = if remaining <= 60 {
+        "🔴"
+    } else if remaining <= 300 {
+        "🟠"
+    } else {
+        "🟢"
+    };
+
+    let mut out = format!(
+        "📅 {} - {}\n━━━━━━━━━━━━━━━━━━\n\
+         🎯 {} {}\n\
+         ⏱ {} {}\n\
+         {} {} {}",
+        i18n::t("tg.today.header"),
+        i18n::weekday(weekday as usize),
+        i18n::t("tg.today.limit"),
+        fmt_clock(limit_seconds),
+        i18n::t("tg.today.used"),
+        fmt_clock(used),
+        emoji,
+        i18n::t("tg.status.remaining"),
+        fmt_clock(remaining),
+    );
+
+    let lesson = whitelist::remaining_seconds();
+    if lesson > 0 {
+        out.push_str(&format!("\n📚 {} {}", i18n::t("tg.today.lesson"), fmt_clock(lesson)));
+    }
+    out
+}
+
+/// /whitelist <minutes> | off - lift the limit for a while (e.g. online lessons)
+fn cmd_whitelist(arg: &str) -> String {
+    let arg = arg.trim().to_lowercase();
+
+    if arg.is_empty() {
+        let left = whitelist::remaining_seconds();
+        return if left > 0 {
+            format!("📚 {} {}\n\n{}", i18n::t("tg.today.lesson"), fmt_clock(left), i18n::t("tg.wl.usage"))
+        } else {
+            i18n::t("tg.wl.usage").to_string()
+        };
+    }
+
+    if arg == "off" || arg == "stop" || arg == "0" {
+        return if whitelist::cancel() {
+            unsafe { mini_overlay::update_mini_overlay(); }
+            format!("📚 {}", i18n::t("tg.wl.cancelled"))
+        } else {
+            i18n::t("tg.wl.not_active").to_string()
+        };
+    }
+
+    let Ok(minutes) = arg.parse::<i64>() else {
+        return i18n::t("tg.wl.usage").to_string();
+    };
+    if minutes < 0 {
+        return i18n::t("tg.wl.usage").to_string();
+    }
+    if minutes > whitelist::MAX_MINUTES {
+        return i18n::t("tg.wl.max").to_string();
+    }
+
+    whitelist::start(minutes);
+    unsafe {
+        // Lift an active lock and make sure the (lesson) timer is visible
+        blocking::hide_blocking_overlay();
+        mini_overlay::show_mini_overlay();
+        mini_overlay::update_mini_overlay();
+    }
+    format!("📚 {}", i18n::t("tg.wl.started").replace("{}", &minutes.to_string()))
 }
 
 /// Format pause blocked reason for display

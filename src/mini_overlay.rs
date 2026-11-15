@@ -450,7 +450,12 @@ pub unsafe extern "system" fn mini_overlay_proc(
             // Get remaining time and pause info
             let remaining = REMAINING_SECONDS.load(Ordering::SeqCst);
 
-            let (display_text, color) = if paused {
+            let whitelist_left = crate::whitelist::remaining_seconds();
+
+            let (display_text, color) = if whitelist_left > 0 {
+                // Lesson mode: the limit is lifted, show how long that lasts
+                (format!("\u{221E} {}", format_time_compact(whitelist_left)), 0x0088DD88_u32)
+            } else if paused {
                 // Show pause indicator and remaining pause time
                 let pause_duration = CURRENT_PAUSE_DURATION.load(Ordering::SeqCst);
                 let max_duration = get_max_pause_duration();
@@ -530,7 +535,18 @@ pub unsafe extern "system" fn mini_overlay_proc(
                 let paused = IS_PAUSED.load(Ordering::SeqCst);
                 let idle_paused = IS_IDLE_PAUSED.load(Ordering::SeqCst);
 
-                if paused {
+                let whitelisted = crate::whitelist::is_active();
+                if crate::whitelist::take_just_ended()
+                    && REMAINING_SECONDS.load(Ordering::SeqCst) <= 0
+                {
+                    // Lesson mode ran out while there is no time left: lock again
+                    let msg = database::get_blocking_message();
+                    crate::blocking::show_blocking_overlay(&msg);
+                }
+
+                if whitelisted {
+                    // Lesson mode: nothing is counted, just redraw
+                } else if paused {
                     // Timer is manually paused - increment pause duration instead
                     let duration = CURRENT_PAUSE_DURATION.fetch_add(1, Ordering::SeqCst) + 1;
                     let max_duration = get_max_pause_duration();
