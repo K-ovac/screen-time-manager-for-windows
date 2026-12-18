@@ -142,9 +142,11 @@ fn main() {
         let session_active = database::get_session_active_time();
         mini_overlay::SESSION_ACTIVE_SECONDS.store(session_active, Ordering::SeqCst);
 
-        // Restore today's accumulated learning time
+        // Restore today's accumulated learning time and cap bonus
         let learning_today = database::get_mode_time_today(mode::Mode::Learning.key());
         mini_overlay::LEARNING_SECONDS_TODAY.store(learning_today, Ordering::SeqCst);
+        let learning_bonus = database::get_learning_bonus_today();
+        blocking::LEARNING_BONUS_SECONDS.store(learning_bonus, Ordering::SeqCst);
 
         // Always start in Learning mode
         mode::set(mode::Mode::Learning);

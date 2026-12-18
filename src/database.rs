@@ -417,6 +417,23 @@ pub fn get_learning_limit_minutes() -> u32 {
         .unwrap_or(180)
 }
 
+/// Bonus seconds added to today's learning cap (date-keyed, resets at midnight).
+pub fn get_learning_bonus_today() -> i32 {
+    let date = get_today_date();
+    let key = format!("learning_bonus_{}", date);
+    get_setting(&key)
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0)
+        .max(0)
+}
+
+/// Save today's learning cap bonus in seconds.
+pub fn save_learning_bonus_today(seconds: i32) {
+    let date = get_today_date();
+    let key = format!("learning_bonus_{}", date);
+    set_setting(&key, &seconds.max(0).to_string());
+}
+
 /// Whether the parent should be notified when the child switches to personal time.
 pub fn is_notify_mode_switch_enabled() -> bool {
     get_setting("notify_mode_switch")

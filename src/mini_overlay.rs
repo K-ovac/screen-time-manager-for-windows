@@ -456,7 +456,7 @@ pub unsafe extern "system" fn mini_overlay_proc(
             let mode_color = || match current_mode {
                 Mode::Personal => get_time_color(remaining),
                 Mode::Learning => {
-                    let limit_seconds = (database::get_learning_limit_minutes() * 60) as i32;
+                    let limit_seconds = crate::mode::effective_learning_limit_seconds();
                     if limit_seconds > 0 {
                         get_time_color(limit_seconds - learning)
                     } else {
@@ -566,6 +566,8 @@ pub unsafe extern "system" fn mini_overlay_proc(
                     REMAINING_SECONDS.store(remaining, Ordering::SeqCst);
                     let learning = database::get_mode_time_today("learning");
                     LEARNING_SECONDS_TODAY.store(learning, Ordering::SeqCst);
+                    let learning_bonus = database::get_learning_bonus_today();
+                    crate::blocking::LEARNING_BONUS_SECONDS.store(learning_bonus, Ordering::SeqCst);
                     let session = database::get_session_active_time();
                     SESSION_ACTIVE_SECONDS.store(session, Ordering::SeqCst);
                 }
@@ -597,7 +599,7 @@ pub unsafe extern "system" fn mini_overlay_proc(
                     max_pause_duration_seconds: (pause_config.max_duration_minutes * 60) as i32,
                     remaining_seconds: REMAINING_SECONDS.load(Ordering::SeqCst),
                     learning_seconds_today: LEARNING_SECONDS_TODAY.load(Ordering::SeqCst),
-                    learning_limit_seconds: (database::get_learning_limit_minutes() * 60) as i32,
+                    learning_limit_seconds: crate::mode::effective_learning_limit_seconds(),
                     session_active_seconds: SESSION_ACTIVE_SECONDS.load(Ordering::SeqCst),
                     warning1_seconds: (warn1_mins * 60) as i32,
                     warning2_seconds: (warn2_mins * 60) as i32,

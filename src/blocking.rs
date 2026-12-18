@@ -95,12 +95,20 @@ pub static PASSCODE_ERROR: AtomicBool = AtomicBool::new(false);
 /// Remaining time in seconds (negative means no limit/extension active)
 pub static REMAINING_SECONDS: AtomicI32 = AtomicI32::new(-1);
 
+/// Bonus seconds added to today's learning cap by extensions in Learning mode.
+pub static LEARNING_BONUS_SECONDS: AtomicI32 = AtomicI32::new(0);
+
 /// Shutdown countdown in seconds (negative means inactive)
 pub static SHUTDOWN_COUNTDOWN_SECONDS: AtomicI32 = AtomicI32::new(-1);
 
 /// Get remaining time in seconds
 pub fn get_remaining_seconds() -> i32 {
     REMAINING_SECONDS.load(Ordering::SeqCst)
+}
+
+/// Get today's learning cap bonus in seconds
+pub fn get_learning_bonus_seconds() -> i32 {
+    LEARNING_BONUS_SECONDS.load(Ordering::SeqCst).max(0)
 }
 
 /// Whether the blocking overlay is currently shown.
@@ -208,27 +216,40 @@ pub unsafe fn show_blocking_overlay_with_time(text: &str, remaining_seconds: i32
     show_secondary_overlays();
 }
 
-/// Extend the remaining time by the specified minutes
+/// Extend time by the specified minutes in the active mode.
+/// Learning grows today's learning cap bonus; Personal grows remaining time.
 pub fn extend_time(minutes: i32) {
-    let current = REMAINING_SECONDS.load(Ordering::SeqCst);
-    let additional_seconds = minutes * 60;
-
-    if current < 0 {
-        // No timer was running, start fresh
-        REMAINING_SECONDS.store(additional_seconds, Ordering::SeqCst);
-    } else {
-        // Add to existing time
-        REMAINING_SECONDS.store(current + additional_seconds, Ordering::SeqCst);
+    match crate::mode::current() {
+        crate::mode::Mode::Learning => {
+            let current = LEARNING_BONUS_SECONDS.load(Ordering::SeqCst).max(0);
+            let new_bonus = crate::tick::extended_seconds(current, minutes);
+            LEARNING_BONUS_SECONDS.store(new_bonus, Ordering::SeqCst);
+            crate::database::save_learning_bonus_today(new_bonus);
+        }
+        crate::mode::Mode::Personal => {
+            let current = REMAINING_SECONDS.load(Ordering::SeqCst);
+            let new_time = crate::tick::extended_seconds(current, minutes);
+            REMAINING_SECONDS.store(new_time, Ordering::SeqCst);
+        }
     }
 }
 
-/// Reduce the remaining time by the specified minutes
+/// Reduce time by the specified minutes in the active mode.
+/// Learning lowers today's bonus (not below zero); Personal lowers remaining time.
 pub fn reduce_time(minutes: i32) {
-    let current = REMAINING_SECONDS.load(Ordering::SeqCst);
-    let reduction_seconds = minutes * 60;
-
-    let new_time = (current - reduction_seconds).max(0);
-    REMAINING_SECONDS.store(new_time, Ordering::SeqCst);
+    match crate::mode::current() {
+        crate::mode::Mode::Learning => {
+            let current = LEARNING_BONUS_SECONDS.load(Ordering::SeqCst).max(0);
+            let new_bonus = crate::tick::reduced_seconds(current, minutes);
+            LEARNING_BONUS_SECONDS.store(new_bonus, Ordering::SeqCst);
+            crate::database::save_learning_bonus_today(new_bonus);
+        }
+        crate::mode::Mode::Personal => {
+            let current = REMAINING_SECONDS.load(Ordering::SeqCst);
+            let new_time = crate::tick::reduced_seconds(current, minutes);
+            REMAINING_SECONDS.store(new_time, Ordering::SeqCst);
+        }
+    }
 }
 
 /// Format seconds into a human-readable string (e.g., "1h 30m 45s")
@@ -272,8 +293,8 @@ pub unsafe fn hide_blocking_overlay() {
     let remaining = REMAINING_SECONDS.load(Ordering::SeqCst);
     crate::database::save_remaining_time(remaining);
 
-    // Show mini overlay again if there's remaining time
-    if remaining > 0 {
+    // Show mini overlay again if there's remaining time or the active mode is Learning
+    if remaining > 0 || crate::mode::current() == crate::mode::Mode::Learning {
         crate::mini_overlay::show_mini_overlay();
     }
 }

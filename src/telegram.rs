@@ -460,21 +460,55 @@ fn cmd_extend(minutes: i32) -> String {
         return i18n::t("tg.extend.max_120").to_string();
     }
 
+    let mode = crate::mode::current();
+    let learning_cap_reached = mode == crate::mode::Mode::Learning
+        && crate::mode::is_limit_reached(mode);
+
     blocking::extend_time(minutes);
 
-    // Hide the blocking overlay if it's showing
+    // Hide the blocking overlay if it's showing (lifts the learning cap lock)
     unsafe {
         blocking::hide_blocking_overlay();
     }
 
-    // Get new remaining time
-    let remaining = blocking::get_remaining_seconds();
-    let new_mins = remaining / 60;
-    let new_secs = remaining % 60;
-
-    format!("✅ {}{}:{:02}",
-        i18n::t("tg.extend.success").replace("{}", &minutes.to_string()),
-        new_mins, new_secs)
+    match mode {
+        crate::mode::Mode::Learning => {
+            let limit = crate::mode::effective_learning_limit_seconds();
+            let learning = mini_overlay::LEARNING_SECONDS_TODAY
+                .load(Ordering::SeqCst)
+                .max(0);
+            let limit_text = if limit > 0 {
+                fmt_clock(limit)
+            } else {
+                i18n::t("tg.extend.no_cap").to_string()
+            };
+            let mut response = format!(
+                "{}\n{} {}",
+                i18n::t("tg.extend.success_learning").replace("{}", &minutes.to_string()),
+                i18n::t("tg.extend.new_learning_limit"),
+                limit_text
+            );
+            if limit > 0 {
+                response.push_str(&format!(
+                    "\n{} {}",
+                    i18n::t("tg.extend.learning_remaining"),
+                    fmt_clock((limit - learning).max(0))
+                ));
+            }
+            if learning_cap_reached {
+                response.push_str(&format!("\n🔓 {}", i18n::t("tg.extend.lock_lifted")));
+            }
+            response
+        }
+        crate::mode::Mode::Personal => {
+            let remaining = blocking::get_remaining_seconds();
+            let new_mins = remaining / 60;
+            let new_secs = remaining % 60;
+            format!("{}{}:{:02}",
+                i18n::t("tg.extend.success_personal"),
+                new_mins, new_secs)
+        }
+    }
 }
 
 fn cmd_reduce(minutes: i32) -> String {
@@ -485,25 +519,49 @@ fn cmd_reduce(minutes: i32) -> String {
         return i18n::t("tg.reduce.max_120").to_string();
     }
 
-    let current = blocking::get_remaining_seconds();
-    let reduction_seconds = minutes * 60;
+    match crate::mode::current() {
+        crate::mode::Mode::Learning => {
+            if blocking::get_learning_bonus_seconds() <= 0 {
+                return format!("⏬ {}", i18n::t("tg.reduce.no_learning_bonus"));
+            }
+            blocking::reduce_time(minutes);
+            let bonus = blocking::get_learning_bonus_seconds();
+            let limit = crate::mode::effective_learning_limit_seconds();
+            let limit_text = if limit > 0 {
+                fmt_clock(limit)
+            } else {
+                i18n::t("tg.extend.no_cap").to_string()
+            };
+            format!(
+                "{}\n{} {}\n{} {}",
+                i18n::t("tg.reduce.success_learning").replace("{}", &minutes.to_string()),
+                i18n::t("tg.reduce.bonus_left"),
+                fmt_clock(bonus),
+                i18n::t("tg.reduce.new_learning_limit"),
+                limit_text
+            )
+        }
+        crate::mode::Mode::Personal => {
+            let current = blocking::get_remaining_seconds();
+            let reduction_seconds = minutes * 60;
 
-    if reduction_seconds >= current {
-        return format!("{} ({}:{:02})",
-            i18n::t("tg.reduce.not_enough"),
-            current / 60, current % 60);
+            if reduction_seconds >= current {
+                return format!("{} ({}:{:02})",
+                    i18n::t("tg.reduce.not_enough"),
+                    current / 60, current % 60);
+            }
+
+            blocking::reduce_time(minutes);
+
+            let remaining = blocking::get_remaining_seconds();
+            let new_mins = remaining / 60;
+            let new_secs = remaining % 60;
+
+            format!("{}{}:{:02}",
+                i18n::t("tg.reduce.success_personal"),
+                new_mins, new_secs)
+        }
     }
-
-    blocking::reduce_time(minutes);
-
-    // Get new remaining time
-    let remaining = blocking::get_remaining_seconds();
-    let new_mins = remaining / 60;
-    let new_secs = remaining % 60;
-
-    format!("⏬ {}{}:{:02}",
-        i18n::t("tg.reduce.success").replace("{}", &minutes.to_string()),
-        new_mins, new_secs)
 }
 
 fn cmd_pause() -> String {

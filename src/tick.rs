@@ -72,6 +72,33 @@ impl TickInput {
     }
 }
 
+/// Add minutes to a counter. A negative counter means "no timer" and starts fresh.
+pub fn extended_seconds(current_seconds: i32, minutes: i32) -> i32 {
+    let additional = minutes.max(0).saturating_mul(60);
+    if current_seconds < 0 {
+        additional
+    } else {
+        current_seconds.saturating_add(additional)
+    }
+}
+
+/// Subtract minutes from a counter without going below zero.
+pub fn reduced_seconds(current_seconds: i32, minutes: i32) -> i32 {
+    let reduction = minutes.max(0).saturating_mul(60);
+    current_seconds.saturating_sub(reduction).max(0)
+}
+
+/// Effective daily learning cap including today's bonus. 0 means no cap.
+pub fn effective_learning_limit_seconds(base_limit_minutes: u32, bonus_seconds: i32) -> i32 {
+    if base_limit_minutes == 0 {
+        return 0;
+    }
+    let base_seconds = base_limit_minutes
+        .saturating_mul(60)
+        .min(i32::MAX as u32) as i32;
+    base_seconds.saturating_add(bonus_seconds.max(0))
+}
+
 /// Advance the timer state by one second.
 pub fn tick(input: &TickInput) -> TickOutput {
     let mut out = TickOutput {
@@ -325,5 +352,25 @@ mod tests {
         let out = tick(&input);
         assert!(!out.idle_paused);
         assert_eq!(out.counted_mode, Some(CountedMode::Personal));
+    }
+
+    #[test]
+    fn extension_and_reduction_clamp_at_zero() {
+        assert_eq!(extended_seconds(-1, 15), 900);
+        assert_eq!(extended_seconds(100, 30), 1900);
+        assert_eq!(extended_seconds(100, 0), 100);
+
+        assert_eq!(reduced_seconds(3_600, 30), 1_800);
+        assert_eq!(reduced_seconds(100, 30), 0);
+        assert_eq!(reduced_seconds(-1, 30), 0);
+    }
+
+    #[test]
+    fn effective_learning_limit_includes_bonus() {
+        assert_eq!(effective_learning_limit_seconds(180, 0), 180 * 60);
+        assert_eq!(effective_learning_limit_seconds(180, 900), 180 * 60 + 900);
+        assert_eq!(effective_learning_limit_seconds(180, -900), 180 * 60);
+        // 0 minutes means no cap; a bonus must not turn it into a cap.
+        assert_eq!(effective_learning_limit_seconds(0, 900), 0);
     }
 }

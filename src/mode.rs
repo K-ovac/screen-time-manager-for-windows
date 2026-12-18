@@ -6,7 +6,7 @@
 
 use std::sync::atomic::{AtomicU8, Ordering};
 
-use crate::blocking::REMAINING_SECONDS;
+use crate::blocking::{LEARNING_BONUS_SECONDS, REMAINING_SECONDS};
 use crate::mini_overlay::LEARNING_SECONDS_TODAY;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -63,12 +63,19 @@ pub fn set(mode: Mode) {
     );
 }
 
+/// Effective daily learning cap in seconds including today's bonus (0 = no cap).
+pub fn effective_learning_limit_seconds() -> i32 {
+    let base_minutes = crate::database::get_learning_limit_minutes();
+    let bonus = LEARNING_BONUS_SECONDS.load(Ordering::SeqCst).max(0);
+    crate::tick::effective_learning_limit_seconds(base_minutes, bonus)
+}
+
 /// True when the active counter for `mode` has reached its limit.
 pub fn is_limit_reached(mode: Mode) -> bool {
     match mode {
         Mode::Personal => REMAINING_SECONDS.load(Ordering::SeqCst) <= 0,
         Mode::Learning => {
-            let limit_seconds = (crate::database::get_learning_limit_minutes() * 60) as i32;
+            let limit_seconds = effective_learning_limit_seconds();
             limit_seconds > 0 && LEARNING_SECONDS_TODAY.load(Ordering::SeqCst) >= limit_seconds
         }
     }
