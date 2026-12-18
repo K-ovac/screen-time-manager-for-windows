@@ -52,6 +52,30 @@ jobs:
           echo "HASH=$hash" >> $env:GITHUB_OUTPUT
           echo "Commit: $hash"
 
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $version = "${{ steps.version.outputs.VERSION }}"
+          $iscc = Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup*" -Filter ISCC.exe -ErrorAction SilentlyContinue |
+            Select-Object -First 1 -ExpandProperty FullName
+          if (-not $iscc) {
+            throw "ISCC.exe not found after installing Inno Setup"
+          }
+          & $iscc "/DAppVersion=$version" "installer\ScreenTimeManager.iss"
+          if ($LASTEXITCODE -ne 0) {
+            throw "Inno Setup compilation failed with exit code $LASTEXITCODE"
+          }
+          $setupPath = "installer\Output\ScreenTimeManager-Setup-$version.exe"
+          if (-not (Test-Path $setupPath)) {
+            throw "Installer was not created: $setupPath"
+          }
+          echo "SETUP_PATH=$setupPath" >> $env:GITHUB_ENV
+
       - name: Create release archive
         shell: pwsh
         run: |
@@ -93,10 +117,11 @@ jobs:
 
           ### Installation
 
-          1. Download ``screen-time-manager-v$version-windows-x64.zip``
-          2. Extract all files to a folder of your choice (e.g., ``C:\Program Files\ScreenTimeManager``)
-          3. Run ``install.bat`` (or ``install.ps1`` in PowerShell)
-          4. The app will start automatically on login
+          **Installer (recommended):** download ``ScreenTimeManager-Setup-$version.exe``, run it as administrator, pick the child's Windows account, and log in to that account. The app starts automatically on login.
+
+          **Manual ZIP:** download ``screen-time-manager-v$version-windows-x64.zip``, extract all files to a folder of your choice (e.g., ``C:\Program Files\ScreenTimeManager``), run ``install.bat`` (or ``install.ps1`` in PowerShell). The app will start automatically on login.
+
+          Unsigned builds may trigger a SmartScreen/Defender warning.
 
           ### Updating
 
@@ -150,11 +175,12 @@ jobs:
           $version = "${{ steps.version.outputs.VERSION }}"
           $tagName = "v$version"
           $archiveName = $env:ARCHIVE_NAME
+          $setupPath = $env:SETUP_PATH
 
           gh release create $tagName `
             --title "Screen Time Manager v$version" `
             --notes-file "RELEASE_NOTES.md" `
-            $archiveName
+            $archiveName $setupPath
 
       - name: Update existing release
         if: steps.check_release.outputs.EXISTS == 'true'
@@ -165,14 +191,16 @@ jobs:
           $version = "${{ steps.version.outputs.VERSION }}"
           $tagName = "v$version"
           $archiveName = $env:ARCHIVE_NAME
+          $setupPath = $env:SETUP_PATH
+          $setupName = Split-Path $setupPath -Leaf
 
-          # Delete old asset if exists
+          # Delete old assets if they exist
           $assets = gh release view $tagName --json assets | ConvertFrom-Json
           foreach ($asset in $assets.assets) {
-            if ($asset.name -eq $archiveName) {
+            if ($asset.name -eq $archiveName -or $asset.name -eq $setupName) {
               gh release delete-asset $tagName $asset.name --yes
             }
           }
 
-          # Upload new asset
-          gh release upload $tagName $archiveName --clobber
+          # Upload new assets
+          gh release upload $tagName $archiveName $setupPath --clobber

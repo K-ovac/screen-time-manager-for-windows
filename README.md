@@ -144,6 +144,24 @@ In any other account the app exits immediately, silently. The name is the Window
 
 ---
 
+## Windows Installer (Inno Setup)
+
+For non-technical users, the release also includes `ScreenTimeManager-Setup-<version>.exe`.
+
+1. Run the installer **as administrator**.
+2. On the account page, select the child's **local Windows account** from the drop-down list (Administrator, Guest, DefaultAccount and WDAGUtilityAccount are excluded).
+3. The installer copies the app to `C:\Program Files\ScreenTimeManager`, writes `%ProgramData%\ScreenTimeManager\allowed_user.txt` as UTF-8 without BOM, and creates the `ScreenTimeManager` scheduled task for that account with the same parameters as `install.ps1`.
+4. The app is **not** started during installation. Log in to the selected account; the program will launch automatically. The installer shows a reminder with the chosen account name at the end.
+5. The app is registered in **Settings → Apps → Installed apps** ("Programs and Features") and can be removed there. The uninstaller removes the scheduled task, deletes the application files and `%ProgramData%\ScreenTimeManager`, and asks whether to also remove the settings and history for all users.
+
+The installer is available in English, German and Russian. It does **not** ask for access codes, bot tokens or other sensitive information; configure those inside the app after installation.
+
+> **SmartScreen / Defender note:** the installer and the app are unsigned, so Windows SmartScreen or your antivirus may warn about an "unknown publisher". This is expected for unsigned software — see the section below for details and for building it yourself.
+
+`install.ps1` / `uninstall.ps1` remain available for manual installation and updates.
+
+---
+
 ## Making It Start Automatically
 
 To have Screen Time Manager start when Windows boots:
