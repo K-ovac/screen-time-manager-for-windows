@@ -22,7 +22,7 @@ use windows::{
 };
 
 use crate::constants::*;
-use crate::database::{get_passcode, get_setting, set_setting, set_telegram_config, get_telegram_config, WEEKDAY_KEYS, get_pause_used_today, get_pause_config, get_pause_log_today, is_pause_enabled, is_idle_enabled, get_idle_timeout_minutes};
+use crate::database::{get_passcode, get_setting, set_setting, set_telegram_config, get_telegram_config, WEEKDAY_KEYS, get_pause_used_today, get_pause_config, get_pause_log_today, is_pause_enabled, is_idle_enabled, get_idle_timeout_minutes, get_learning_limit_minutes, is_notify_mode_switch_enabled, get_mode_time_today};
 use crate::dpi::scale;
 use crate::i18n::{self, Language};
 
@@ -61,6 +61,9 @@ struct SettingsEditHandles {
     // Idle detection settings
     idle_enabled: HWND,
     idle_timeout_minutes: HWND,
+    // Learning mode settings
+    learning_limit_minutes: HWND,
+    notify_mode_switch: HWND,
     // Language setting
     language: HWND,
 }
@@ -914,7 +917,55 @@ pub unsafe fn show_settings_dialog(parent_hwnd: HWND) {
                     SetWindowTextW(h, PCWSTR(wide.as_ptr())).ok();
                     idle_timeout_hwnd = h;
                 }
-                y_pos += scale(28);
+                y_pos += scale(24);
+
+                // ===== Learning Mode Section =====
+                y_pos += scale(6);
+                let title_learning_text = i18n::wide("settings.learning");
+                let title_learning = CreateWindowExW(
+                    WINDOW_EX_STYLE(0), w!("STATIC"), PCWSTR(title_learning_text.as_ptr()),
+                    WS_CHILD | WS_VISIBLE, scale(15), y_pos, scale(360), scale(20), hwnd, HMENU::default(), hinstance, None,
+                );
+                if let Ok(h) = title_learning { SendMessageW(h, WM_SETFONT, WPARAM(title_font.0 as usize), LPARAM(1)); }
+                y_pos += scale(18);
+
+                let learning_limit_label_text = i18n::wide("settings.learning_limit");
+                let learning_limit_label = CreateWindowExW(
+                    WINDOW_EX_STYLE(0), w!("STATIC"), PCWSTR(learning_limit_label_text.as_ptr()),
+                    WS_CHILD | WS_VISIBLE, scale(25), y_pos + scale(2), scale(250), scale(20), hwnd, HMENU::default(), hinstance, None,
+                );
+                if let Ok(h) = learning_limit_label { SendMessageW(h, WM_SETFONT, WPARAM(label_font.0 as usize), LPARAM(1)); }
+                let learning_limit_edit = CreateWindowExW(
+                    WINDOW_EX_STYLE(0x200), w!("EDIT"), w!(""),
+                    WS_CHILD | WS_VISIBLE | WS_BORDER | WINDOW_STYLE(ES_NUMBER as u32 | ES_CENTER as u32),
+                    scale(280), y_pos, scale(60), scale(22), hwnd, HMENU::default(), hinstance, None,
+                );
+                let mut learning_limit_hwnd = HWND::default();
+                if let Ok(h) = learning_limit_edit {
+                    SendMessageW(h, WM_SETFONT, WPARAM(edit_font.0 as usize), LPARAM(1));
+                    SendMessageW(h, EM_SETLIMITTEXT, WPARAM(4), LPARAM(0));
+                    let value = get_learning_limit_minutes().to_string();
+                    let wide: Vec<u16> = value.encode_utf16().chain(std::iter::once(0)).collect();
+                    SetWindowTextW(h, PCWSTR(wide.as_ptr())).ok();
+                    learning_limit_hwnd = h;
+                }
+                y_pos += scale(22);
+
+                let notify_text = i18n::wide("settings.notify_mode_switch");
+                let notify_chk = CreateWindowExW(
+                    WINDOW_EX_STYLE(0), w!("BUTTON"), PCWSTR(notify_text.as_ptr()),
+                    WS_CHILD | WS_VISIBLE | WINDOW_STYLE(BS_AUTOCHECKBOX as u32),
+                    scale(25), y_pos, scale(350), scale(20), hwnd, HMENU::default(), hinstance, None,
+                );
+                let mut notify_hwnd = HWND::default();
+                if let Ok(h) = notify_chk {
+                    SendMessageW(h, WM_SETFONT, WPARAM(label_font.0 as usize), LPARAM(1));
+                    if is_notify_mode_switch_enabled() {
+                        SendMessageW(h, BM_SETCHECK, WPARAM(1), LPARAM(0));
+                    }
+                    notify_hwnd = h;
+                }
+                y_pos += scale(24);
 
                 // ===== Buttons =====
                 let btn_font = CreateFontW(
@@ -954,6 +1005,8 @@ pub unsafe fn show_settings_dialog(parent_hwnd: HWND) {
                     lock_screen_timeout: lock_timeout_hwnd,
                     idle_enabled: idle_enabled_hwnd,
                     idle_timeout_minutes: idle_timeout_hwnd,
+                    learning_limit_minutes: learning_limit_hwnd,
+                    notify_mode_switch: notify_hwnd,
                     language: lang_combo_hwnd,
                 });
 
@@ -1151,6 +1204,20 @@ pub unsafe fn show_settings_dialog(parent_hwnd: HWND) {
                             }
                         }
 
+                        // Save learning mode settings
+                        if !handles.learning_limit_minutes.0.is_null() {
+                            let mut buffer = [0u16; 16];
+                            let len = GetWindowTextW(handles.learning_limit_minutes, &mut buffer);
+                            let value = String::from_utf16_lossy(&buffer[..len as usize]);
+                            if let Ok(mins) = value.parse::<u32>() {
+                                set_setting("learning_limit_minutes", &mins.to_string());
+                            }
+                        }
+                        if !handles.notify_mode_switch.0.is_null() {
+                            let checked = SendMessageW(handles.notify_mode_switch, BM_GETCHECK, WPARAM(0), LPARAM(0));
+                            set_setting("notify_mode_switch", if checked.0 == 1 { "1" } else { "0" });
+                        }
+
                         // Save language setting
                         if !handles.language.0.is_null() {
                             let sel = SendMessageW(handles.language, CB_GETCURSEL, WPARAM(0), LPARAM(0));
@@ -1205,7 +1272,7 @@ pub unsafe fn show_settings_dialog(parent_hwnd: HWND) {
     let screen_width = GetSystemMetrics(SM_CXSCREEN);
     let screen_height = GetSystemMetrics(SM_CYSCREEN);
     let dialog_width = scale(400);
-    let dialog_height = scale(770);
+    let dialog_height = scale(800);
 
     let dialog_hwnd = CreateWindowExW(
         WS_EX_TOPMOST | WS_EX_DLGMODALFRAME,
@@ -1278,7 +1345,7 @@ pub unsafe fn show_stats_dialog(parent_hwnd: HWND) {
                 let reset_btn = CreateWindowExW(
                     WINDOW_EX_STYLE(0), w!("BUTTON"), PCWSTR(reset_btn_text.as_ptr()),
                     WS_CHILD | WS_VISIBLE | WINDOW_STYLE(BS_PUSHBUTTON as u32),
-                    scale(50), scale(310), scale(120), scale(35), hwnd, HMENU(ID_RESET_TIMER as _), hinstance, None,
+                    scale(50), scale(375), scale(120), scale(35), hwnd, HMENU(ID_RESET_TIMER as _), hinstance, None,
                 );
                 if let Ok(h) = reset_btn { SendMessageW(h, WM_SETFONT, WPARAM(btn_font.0 as usize), LPARAM(1)); }
 
@@ -1287,7 +1354,7 @@ pub unsafe fn show_stats_dialog(parent_hwnd: HWND) {
                 let close_btn = CreateWindowExW(
                     WINDOW_EX_STYLE(0), w!("BUTTON"), PCWSTR(close_btn_text.as_ptr()),
                     WS_CHILD | WS_VISIBLE | WINDOW_STYLE(BS_PUSHBUTTON as u32),
-                    scale(190), scale(310), scale(100), scale(35), hwnd, HMENU(ID_CLOSE as _), hinstance, None,
+                    scale(190), scale(375), scale(100), scale(35), hwnd, HMENU(ID_CLOSE as _), hinstance, None,
                 );
                 if let Ok(h) = close_btn { SendMessageW(h, WM_SETFONT, WPARAM(btn_font.0 as usize), LPARAM(1)); }
 
@@ -1322,6 +1389,9 @@ pub unsafe fn show_stats_dialog(parent_hwnd: HWND) {
                 let pause_budget_seconds = (pause_config.daily_budget_minutes * 60) as i32;
                 let pause_remaining_seconds = (pause_budget_seconds - pause_used_seconds).max(0);
                 let pause_log = get_pause_log_today();
+                let current_mode = crate::mode::current();
+                let personal_today = get_mode_time_today(crate::mode::Mode::Personal.key()).max(0);
+                let learning_today = get_mode_time_today(crate::mode::Mode::Learning.key()).max(0);
 
                 // Format time helper
                 fn format_duration(seconds: i32) -> String {
@@ -1394,6 +1464,18 @@ pub unsafe fn show_stats_dialog(parent_hwnd: HWND) {
                 DrawTextW(hdc, &mut day_str.encode_utf16().collect::<Vec<_>>(), &mut value_rect, DT_SINGLELINE);
                 y += scale(24);
 
+                // Current mode
+                SelectObject(hdc, label_font);
+                SetTextColor(hdc, COLORREF(0x00666666));
+                let mut label_rect = RECT { left: left_margin, top: y, right: value_x, bottom: y + scale(22) };
+                DrawTextW(hdc, &mut i18n::t("stats.mode").encode_utf16().collect::<Vec<_>>(), &mut label_rect, DT_SINGLELINE);
+
+                SelectObject(hdc, value_font);
+                SetTextColor(hdc, COLORREF(0x00333333));
+                let mut value_rect = RECT { left: value_x, top: y, right: rect.right - scale(15), bottom: y + scale(22) };
+                DrawTextW(hdc, &mut current_mode.label().encode_utf16().collect::<Vec<_>>(), &mut value_rect, DT_SINGLELINE);
+                y += scale(24);
+
                 // Daily limit
                 SelectObject(hdc, label_font);
                 SetTextColor(hdc, COLORREF(0x00666666));
@@ -1438,7 +1520,32 @@ pub unsafe fn show_stats_dialog(parent_hwnd: HWND) {
                 let remaining_str = format_duration(remaining_seconds);
                 let mut value_rect = RECT { left: value_x, top: y, right: rect.right - scale(15), bottom: y + scale(22) };
                 DrawTextW(hdc, &mut remaining_str.encode_utf16().collect::<Vec<_>>(), &mut value_rect, DT_SINGLELINE);
-                y += scale(32);
+                y += scale(24);
+
+                // Breakdown by mode
+                SelectObject(hdc, label_font);
+                SetTextColor(hdc, COLORREF(0x00666666));
+                let mut label_rect = RECT { left: left_margin, top: y, right: value_x, bottom: y + scale(22) };
+                DrawTextW(hdc, &mut i18n::t("stats.personal_time").encode_utf16().collect::<Vec<_>>(), &mut label_rect, DT_SINGLELINE);
+
+                SelectObject(hdc, value_font);
+                SetTextColor(hdc, COLORREF(0x00333333));
+                let personal_str = format_duration(personal_today);
+                let mut value_rect = RECT { left: value_x, top: y, right: rect.right - scale(15), bottom: y + scale(22) };
+                DrawTextW(hdc, &mut personal_str.encode_utf16().collect::<Vec<_>>(), &mut value_rect, DT_SINGLELINE);
+                y += scale(24);
+
+                SelectObject(hdc, label_font);
+                SetTextColor(hdc, COLORREF(0x00666666));
+                let mut label_rect = RECT { left: left_margin, top: y, right: value_x, bottom: y + scale(22) };
+                DrawTextW(hdc, &mut i18n::t("stats.learning_time").encode_utf16().collect::<Vec<_>>(), &mut label_rect, DT_SINGLELINE);
+
+                SelectObject(hdc, value_font);
+                SetTextColor(hdc, COLORREF(0x00333333));
+                let learning_str = format_duration(learning_today);
+                let mut value_rect = RECT { left: value_x, top: y, right: rect.right - scale(15), bottom: y + scale(22) };
+                DrawTextW(hdc, &mut learning_str.encode_utf16().collect::<Vec<_>>(), &mut value_rect, DT_SINGLELINE);
+                y += scale(12);
 
                 // ===== Pause Section =====
                 SelectObject(hdc, section_font);
@@ -1568,7 +1675,7 @@ pub unsafe fn show_stats_dialog(parent_hwnd: HWND) {
     let screen_width = GetSystemMetrics(SM_CXSCREEN);
     let screen_height = GetSystemMetrics(SM_CYSCREEN);
     let dialog_width = scale(340);
-    let dialog_height = scale(390);
+    let dialog_height = scale(450);
 
     let window_title = i18n::wide("window.stats");
     let dialog_hwnd = CreateWindowExW(

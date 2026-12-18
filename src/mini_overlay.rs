@@ -3,6 +3,7 @@
 
 use std::mem::zeroed;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicPtr, Ordering};
+use std::sync::Mutex;
 use windows::{
     core::w,
     Win32::{
@@ -22,16 +23,24 @@ use crate::blocking::REMAINING_SECONDS;
 use crate::constants::*;
 use crate::database;
 use crate::dpi::scale;
+use crate::i18n;
+use crate::mode::Mode;
+use crate::tick::{tick, CountedMode, TickInput};
 
 /// Global state for mini overlay window
 pub static MINI_OVERLAY_HWND: AtomicPtr<std::ffi::c_void> = AtomicPtr::new(std::ptr::null_mut());
 pub static MINI_OVERLAY_VISIBLE: AtomicBool = AtomicBool::new(false);
+
+/// Last local date seen by the tick timer (for midnight rollover)
+static LAST_DATE: Mutex<Option<String>> = Mutex::new(None);
 
 // Pause state tracking
 pub static IS_PAUSED: AtomicBool = AtomicBool::new(false);
 pub static PAUSE_START_TIMESTAMP: AtomicI64 = AtomicI64::new(0);
 pub static CURRENT_PAUSE_DURATION: AtomicI32 = AtomicI32::new(0);
 pub static SESSION_ACTIVE_SECONDS: AtomicI32 = AtomicI32::new(0);
+/// Accumulated learning time today (seconds).
+pub static LEARNING_SECONDS_TODAY: AtomicI32 = AtomicI32::new(0);
 
 // Idle detection state (independent from manual pause)
 pub static IS_IDLE_PAUSED: AtomicBool = AtomicBool::new(false);
@@ -330,10 +339,8 @@ fn pause_timer() {
     }
 }
 
-/// Resume the timer (end pause)
-fn resume_timer() {
-    let pause_duration = CURRENT_PAUSE_DURATION.load(Ordering::SeqCst);
-
+/// Persist the end of a pause of `pause_duration` seconds.
+fn record_pause_end(pause_duration: i32) {
     // Update total pause used today
     let total_used = database::get_pause_used_today() + pause_duration;
     database::save_pause_used_today(total_used);
@@ -344,6 +351,12 @@ fn resume_timer() {
     // Save last pause end timestamp
     let timestamp = database::get_current_timestamp();
     database::save_last_pause_end(timestamp);
+}
+
+/// Resume the timer (end pause)
+fn resume_timer() {
+    let pause_duration = CURRENT_PAUSE_DURATION.load(Ordering::SeqCst);
+    record_pause_end(pause_duration);
 
     // Reset pause state
     IS_PAUSED.store(false, Ordering::SeqCst);
@@ -359,10 +372,7 @@ fn resume_timer() {
     }
 }
 
-/// Force resume (called when max duration reached)
-fn force_resume() {
-    resume_timer();
-}
+
 
 // ============================================================================
 // Idle Detection Functions
@@ -379,39 +389,6 @@ fn get_idle_seconds() -> u32 {
         } else {
             0
         }
-    }
-}
-
-/// Check idle state and update IS_IDLE_PAUSED accordingly
-fn check_idle_state() {
-    // Skip if idle detection is disabled
-    if !database::is_idle_enabled() {
-        // If it was idle-paused but feature got disabled, resume
-        if IS_IDLE_PAUSED.load(Ordering::SeqCst) {
-            IS_IDLE_PAUSED.store(false, Ordering::SeqCst);
-        }
-        return;
-    }
-
-    let idle_seconds = get_idle_seconds();
-    let threshold_seconds = database::get_idle_timeout_minutes() * 60;
-    let currently_idle_paused = IS_IDLE_PAUSED.load(Ordering::SeqCst);
-
-    // Playing media counts as activity and prevents the idle-based pause.
-    let idle_seconds = if crate::media_activity::is_media_playing_cached() {
-        0
-    } else {
-        idle_seconds
-    };
-
-    if idle_seconds >= threshold_seconds {
-        // User is idle - pause if not already paused (manual or idle)
-        if !currently_idle_paused && !IS_PAUSED.load(Ordering::SeqCst) {
-            IS_IDLE_PAUSED.store(true, Ordering::SeqCst);
-        }
-    } else if currently_idle_paused {
-        // User is back - resume from idle pause
-        IS_IDLE_PAUSED.store(false, Ordering::SeqCst);
     }
 }
 
@@ -456,8 +433,26 @@ pub unsafe extern "system" fn mini_overlay_proc(
 
             // Get remaining time and pause info
             let remaining = REMAINING_SECONDS.load(Ordering::SeqCst);
+            let learning = LEARNING_SECONDS_TODAY.load(Ordering::SeqCst);
+            let current_mode = crate::mode::current();
 
             let whitelist_left = crate::whitelist::remaining_seconds();
+
+            let mode_text = || match current_mode {
+                Mode::Personal => format_time_compact(remaining),
+                Mode::Learning => format!("{} {}", i18n::t("overlay.learning"), format_time_compact(learning)),
+            };
+            let mode_color = || match current_mode {
+                Mode::Personal => get_time_color(remaining),
+                Mode::Learning => {
+                    let limit_seconds = (database::get_learning_limit_minutes() * 60) as i32;
+                    if limit_seconds > 0 {
+                        get_time_color(limit_seconds - learning)
+                    } else {
+                        0x00E6E6E6
+                    }
+                }
+            };
 
             let (display_text, color) = if whitelist_left > 0 {
                 // Lesson mode: the limit is lifted, show how long that lasts
@@ -472,14 +467,12 @@ pub unsafe extern "system" fn mini_overlay_proc(
                 let pause_time_str = format_time_compact(pause_remaining);
                 (format!("II {}", pause_time_str), 0x0066CCFF_u32) // Cyan/light blue for paused
             } else if idle_paused {
-                // Show idle indicator with remaining time
-                let time_str = format_time_compact(remaining);
-                (format!("ZZ {}", time_str), 0x00888888_u32) // Grey/muted for idle
+                // Show idle indicator with the active mode's time
+                (format!("ZZ {}", mode_text()), 0x00888888_u32) // Grey/muted for idle
             } else {
-                // Normal display
-                let time_str = format_time_compact(remaining);
-                let color = get_time_color(remaining);
-                (time_str, color)
+                // Normal display: remaining time in Personal, learning time in Learning
+                let text = mode_text();
+                (text, mode_color())
             };
 
             // Draw time. ClearType needs an opaque background; on the keyed-out
@@ -539,73 +532,109 @@ pub unsafe extern "system" fn mini_overlay_proc(
                 return LRESULT(0);
             }
             if wparam.0 == TIMER_MINI_UPDATE {
-                let paused = IS_PAUSED.load(Ordering::SeqCst);
-                let idle_paused = IS_IDLE_PAUSED.load(Ordering::SeqCst);
+                // Midnight rollover: reload today's date-keyed counters.
+                let today = database::get_today_date();
+                let day_changed = {
+                    let mut guard = LAST_DATE.lock().unwrap();
+                    match guard.as_deref() {
+                        None => {
+                            *guard = Some(today);
+                            false
+                        }
+                        Some(prev) if prev != today => {
+                            *guard = Some(today);
+                            true
+                        }
+                        _ => false,
+                    }
+                };
+                if day_changed {
+                    let weekday = database::get_current_weekday();
+                    let daily_limit = (database::get_daily_limit(weekday) * 60) as i32;
+                    let remaining = database::load_remaining_time().unwrap_or(daily_limit);
+                    REMAINING_SECONDS.store(remaining, Ordering::SeqCst);
+                    let learning = database::get_mode_time_today("learning");
+                    LEARNING_SECONDS_TODAY.store(learning, Ordering::SeqCst);
+                    let session = database::get_session_active_time();
+                    SESSION_ACTIVE_SECONDS.store(session, Ordering::SeqCst);
+                }
 
                 let whitelisted = crate::whitelist::is_active();
                 if crate::whitelist::take_just_ended()
-                    && REMAINING_SECONDS.load(Ordering::SeqCst) <= 0
+                    && crate::mode::is_limit_reached(crate::mode::current())
                 {
-                    // Lesson mode ran out while there is no time left: lock again
+                    // Lesson mode ran out while the active limit is exhausted: lock again
                     let msg = database::get_blocking_message();
                     crate::blocking::show_blocking_overlay(&msg);
                 }
 
-                if whitelisted {
-                    // Lesson mode: nothing is counted, just redraw
-                } else if paused {
-                    // Timer is manually paused - increment pause duration instead
-                    let duration = CURRENT_PAUSE_DURATION.fetch_add(1, Ordering::SeqCst) + 1;
-                    let max_duration = get_max_pause_duration();
+                let old_pause_duration = CURRENT_PAUSE_DURATION.load(Ordering::SeqCst);
+                let (warn1_mins, _) = database::get_warning_config(1);
+                let (warn2_mins, _) = database::get_warning_config(2);
+                let pause_config = database::get_pause_config();
 
-                    // Check if max pause duration reached
-                    if duration >= max_duration {
-                        // Auto-resume
-                        force_resume();
+                let input = TickInput {
+                    mode: crate::mode::current(),
+                    whitelist_active: whitelisted,
+                    manually_paused: IS_PAUSED.load(Ordering::SeqCst),
+                    idle_paused: IS_IDLE_PAUSED.load(Ordering::SeqCst),
+                    idle_enabled: database::is_idle_enabled(),
+                    idle_seconds: get_idle_seconds(),
+                    idle_timeout_seconds: database::get_idle_timeout_minutes() * 60,
+                    media_playing: crate::media_activity::is_media_playing_cached(),
+                    pause_duration_seconds: old_pause_duration,
+                    max_pause_duration_seconds: (pause_config.max_duration_minutes * 60) as i32,
+                    remaining_seconds: REMAINING_SECONDS.load(Ordering::SeqCst),
+                    learning_seconds_today: LEARNING_SECONDS_TODAY.load(Ordering::SeqCst),
+                    learning_limit_seconds: (database::get_learning_limit_minutes() * 60) as i32,
+                    session_active_seconds: SESSION_ACTIVE_SECONDS.load(Ordering::SeqCst),
+                    warning1_seconds: (warn1_mins * 60) as i32,
+                    warning2_seconds: (warn2_mins * 60) as i32,
+                };
+                let output = tick(&input);
+
+                IS_PAUSED.store(output.manually_paused, Ordering::SeqCst);
+                IS_IDLE_PAUSED.store(output.idle_paused, Ordering::SeqCst);
+                CURRENT_PAUSE_DURATION.store(output.pause_duration_seconds, Ordering::SeqCst);
+                REMAINING_SECONDS.store(output.remaining_seconds, Ordering::SeqCst);
+                LEARNING_SECONDS_TODAY.store(output.learning_seconds_today, Ordering::SeqCst);
+                SESSION_ACTIVE_SECONDS.store(output.session_active_seconds, Ordering::SeqCst);
+
+                if output.auto_resumed {
+                    record_pause_end(old_pause_duration + 1);
+                    PAUSE_START_TIMESTAMP.store(0, Ordering::SeqCst);
+                    CURRENT_PAUSE_DURATION.store(0, Ordering::SeqCst);
+                }
+
+                if let Some(counted) = output.counted_mode {
+                    match counted {
+                        CountedMode::Personal => {
+                            database::add_mode_time_today("personal", 1);
+                            if output.remaining_seconds % 30 == 0 {
+                                database::save_remaining_time(output.remaining_seconds);
+                            }
+                        }
+                        CountedMode::Learning => {
+                            database::add_mode_time_today("learning", 1);
+                        }
                     }
-                } else if idle_paused {
-                    // Timer is idle-paused - don't decrement time, don't track session time
-                    // Just redraw to keep the display updated
-                } else {
-                    // Timer is running normally
-                    let current = REMAINING_SECONDS.load(Ordering::SeqCst);
-                    if current > 0 {
-                        let new_time = current - 1;
-                        REMAINING_SECONDS.store(new_time, Ordering::SeqCst);
-
-                        // Increment session active time
-                        SESSION_ACTIVE_SECONDS.fetch_add(1, Ordering::SeqCst);
-
-                        // Save to database periodically (every 30 seconds)
-                        if new_time % 30 == 0 {
-                            database::save_remaining_time(new_time);
-                            // Also save session active time
-                            let active = SESSION_ACTIVE_SECONDS.load(Ordering::SeqCst);
-                            database::save_session_active_time(active);
-                        }
-
-                        // Check for warning 1 (e.g., 10 minutes remaining)
-                        let (warn1_mins, warn1_msg) = database::get_warning_config(1);
-                        if new_time == (warn1_mins * 60) as i32 {
-                            crate::overlay::show_overlay(&warn1_msg, 10);
-                        }
-
-                        // Check for warning 2 (e.g., 5 minutes remaining)
-                        let (warn2_mins, warn2_msg) = database::get_warning_config(2);
-                        if new_time == (warn2_mins * 60) as i32 {
-                            crate::overlay::show_overlay(&warn2_msg, 10);
-                        }
-
-                        // Trigger blocking overlay when time reaches 0
-                        if new_time == 0 {
-                            let msg = database::get_blocking_message();
-                            crate::blocking::show_blocking_overlay(&msg);
-                        }
+                    if output.session_active_seconds % 30 == 0 {
+                        database::save_session_active_time(output.session_active_seconds);
                     }
                 }
 
-                // Always check idle state (even during manual pause, to track transitions)
-                check_idle_state();
+                if output.warning1_triggered {
+                    let (_, msg) = database::get_warning_config(1);
+                    crate::overlay::show_overlay(&msg, 10);
+                }
+                if output.warning2_triggered {
+                    let (_, msg) = database::get_warning_config(2);
+                    crate::overlay::show_overlay(&msg, 10);
+                }
+                if output.limit_just_reached {
+                    let msg = database::get_blocking_message();
+                    crate::blocking::show_blocking_overlay(&msg);
+                }
 
                 let _ = InvalidateRect(hwnd, None, true);
             }

@@ -58,6 +58,8 @@ enum Command {
     Whitelist(String),
     #[command(description = "Show control buttons")]
     Menu,
+    #[command(description = "View or switch mode: /mode [learning|personal]")]
+    Mode(String),
     #[command(description = "Reset timer to daily limit")]
     Reset,
     #[command(description = "Extend by 30 minutes")]
@@ -103,6 +105,31 @@ pub fn start_bot_thread() {
         rt.block_on(async {
             run_bot(token, admin_chat_id).await;
         });
+    });
+}
+
+/// Notify the parent when the child switches to personal time.
+pub fn notify_mode_switched(mode: crate::mode::Mode) {
+    if mode != crate::mode::Mode::Personal {
+        return;
+    }
+    if !database::is_notify_mode_switch_enabled() {
+        return;
+    }
+    let Some(bot) = BOT_INSTANCE.get() else {
+        return;
+    };
+    let Some(&chat_id) = ADMIN_CHAT_ID.get() else {
+        return;
+    };
+    let bot = bot.clone();
+    let text = i18n::t("tg.notify.mode_personal").to_string();
+    std::thread::spawn(move || {
+        if let Ok(rt) = tokio::runtime::Runtime::new() {
+            rt.block_on(async {
+                let _ = bot.send_message(ChatId(chat_id), text).await;
+            });
+        }
     });
 }
 
@@ -271,6 +298,7 @@ async fn handle_command(
         Command::Today => cmd_today(),
         Command::Whitelist(arg) => cmd_whitelist(&arg),
         Command::Menu => i18n::t("tg.menu.title").to_string(),
+        Command::Mode(arg) => cmd_mode(&arg),
         Command::Reset => cmd_reset(),
         Command::E30 => cmd_extend(30),
         Command::E60 => cmd_extend(60),
@@ -297,6 +325,7 @@ fn control_keyboard() -> InlineKeyboardMarkup {
         vec![b(i18n::t("tg.btn.today"), "today"), b(i18n::t("tg.btn.lock"), "lock")],
         vec![b(i18n::t("tg.btn.pause"), "pause"), b(i18n::t("tg.btn.resume"), "resume")],
         vec![b(i18n::t("tg.btn.lesson60"), "wl:60"), b(i18n::t("tg.btn.lesson120"), "wl:120")],
+        vec![b(i18n::t("tg.btn.learning"), "mode:learning"), b(i18n::t("tg.btn.personal"), "mode:personal")],
         vec![b(i18n::t("tg.btn.lesson_off"), "wl:off")],
     ])
 }
@@ -327,6 +356,8 @@ async fn handle_callback(bot: Bot, q: CallbackQuery, admin_chat_id: Option<i64>)
         "wl:60" => cmd_whitelist("60"),
         "wl:120" => cmd_whitelist("120"),
         "wl:off" => cmd_whitelist("off"),
+        "mode:learning" => cmd_mode("learning"),
+        "mode:personal" => cmd_mode("personal"),
         _ => {
             bot.answer_callback_query(q.id.clone()).await?;
             return Ok(());
@@ -358,6 +389,10 @@ fn cmd_status() -> String {
     let paused = mini_overlay::is_paused();
     let idle_paused = mini_overlay::is_idle_paused();
     let pause_budget = mini_overlay::get_remaining_pause_budget();
+    let mode = crate::mode::current();
+    let learning = mini_overlay::LEARNING_SECONDS_TODAY
+        .load(std::sync::atomic::Ordering::SeqCst)
+        .max(0);
 
     let mins = remaining / 60;
     let secs = remaining % 60;
@@ -381,13 +416,19 @@ fn cmd_status() -> String {
     format!(
         "{}\n\
          ━━━━━━━━━━━━━━━━━━\n\
+         🎓 {} {}\n\
          {} {}: {}:{:02}\n\
+         📚 {} {}\n\
          ⏸ {}: {}\n\
          🔋 {}: {} min",
         i18n::t("tg.status.header"),
+        i18n::t("tg.status.mode"),
+        mode.label(),
         status_emoji,
         i18n::t("tg.status.remaining"),
         mins, secs,
+        i18n::t("tg.status.learning_today"),
+        fmt_clock(learning),
         i18n::t("tg.status.paused"),
         pause_status,
         i18n::t("tg.status.pause_budget"),
@@ -516,11 +557,23 @@ fn cmd_history() -> String {
     }
 
     response.push_str(&format!(
-        "⏸ {} {} / {} min\n\n",
+        "⏸ {} {} / {} min\n",
         i18n::t("tg.history.pause_used"),
         pause_used / 60,
         pause_config.daily_budget_minutes
     ));
+
+    let personal_today = database::get_mode_time_today(crate::mode::Mode::Personal.key());
+    let learning_today = database::get_mode_time_today(crate::mode::Mode::Learning.key());
+    response.push_str(&format!(
+        "📈 {} {} {} · {} {}\n",
+        i18n::t("tg.history.by_mode"),
+        i18n::t("tg.history.personal"),
+        fmt_clock(personal_today),
+        i18n::t("tg.history.learning"),
+        fmt_clock(learning_today)
+    ));
+    response.push_str("\n");
 
     if log.is_empty() {
         response.push_str(i18n::t("tg.history.no_events"));
@@ -593,11 +646,48 @@ fn fmt_clock(seconds: i32) -> String {
     }
 }
 
+/// /mode [learning|personal] - view or switch the current mode
+fn cmd_mode(arg: &str) -> String {
+    let arg = arg.trim();
+    let mode = crate::mode::current();
+
+    if arg.is_empty() {
+        let remaining = blocking::get_remaining_seconds().max(0);
+        let learning = mini_overlay::LEARNING_SECONDS_TODAY
+            .load(std::sync::atomic::Ordering::SeqCst)
+            .max(0);
+        return format!(
+            "🎓 {} {}\n⏱ {} {}\n📚 {} {}",
+            i18n::t("tg.mode.current"),
+            mode.label(),
+            i18n::t("tg.status.remaining"),
+            fmt_clock(remaining),
+            i18n::t("tg.status.learning_today"),
+            fmt_clock(learning)
+        );
+    }
+
+    let Some(new_mode) = crate::mode::Mode::parse(arg) else {
+        return i18n::t("tg.mode.usage").to_string();
+    };
+
+    if new_mode == mode {
+        return format!("{} {}", i18n::t("tg.mode.already"), new_mode.label());
+    }
+
+    crate::mode::switch_to(new_mode);
+    format!("{} {}", i18n::t("tg.mode.switched"), new_mode.label())
+}
+
 /// /today - limit for today, time used and remaining
 fn cmd_today() -> String {
     let weekday = database::get_current_weekday();
     let limit_seconds = (database::get_daily_limit(weekday) * 60) as i32;
     let remaining = blocking::get_remaining_seconds().max(0);
+    let mode = crate::mode::current();
+    let learning = mini_overlay::LEARNING_SECONDS_TODAY
+        .load(std::sync::atomic::Ordering::SeqCst)
+        .max(0);
     // Same definition as the stats window: limit minus what is left
     let used = (limit_seconds - remaining).max(0);
 
@@ -611,11 +701,15 @@ fn cmd_today() -> String {
 
     let mut out = format!(
         "📅 {} - {}\n━━━━━━━━━━━━━━━━━━\n\
+         🎓 {} {}\n\
          🎯 {} {}\n\
          ⏱ {} {}\n\
-         {} {} {}",
+         {} {} {}\n\
+         📚 {} {}",
         i18n::t("tg.today.header"),
         i18n::weekday(weekday as usize),
+        i18n::t("tg.today.mode"),
+        mode.label(),
         i18n::t("tg.today.limit"),
         fmt_clock(limit_seconds),
         i18n::t("tg.today.used"),
@@ -623,6 +717,8 @@ fn cmd_today() -> String {
         emoji,
         i18n::t("tg.status.remaining"),
         fmt_clock(remaining),
+        i18n::t("tg.today.learning"),
+        fmt_clock(learning),
     );
 
     let lesson = whitelist::remaining_seconds();

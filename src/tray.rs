@@ -155,6 +155,31 @@ unsafe fn show_context_menu_with_pause(hwnd: HWND, hmenu: HMENU, pause_text: PCW
 
     let mut idx = 7;
 
+    // Mode switch items (child-facing, no passcode required)
+    let current_mode = crate::mode::current();
+    let mode_learning_text = i18n::wide("tray.mode_learning");
+    let mode_learning_flags = if current_mode == crate::mode::Mode::Learning {
+        MF_BYPOSITION | MF_STRING | MF_CHECKED
+    } else {
+        MF_BYPOSITION | MF_STRING
+    };
+    InsertMenuW(hmenu, idx, mode_learning_flags, IDM_MODE_LEARNING as usize, PCWSTR(mode_learning_text.as_ptr()))
+        .expect("Failed to insert learning mode menu item");
+    idx += 1;
+
+    let mode_personal_text = i18n::wide("tray.mode_personal");
+    let mode_personal_flags = if current_mode == crate::mode::Mode::Personal {
+        MF_BYPOSITION | MF_STRING | MF_CHECKED
+    } else {
+        MF_BYPOSITION | MF_STRING
+    };
+    InsertMenuW(hmenu, idx, mode_personal_flags, IDM_MODE_PERSONAL as usize, PCWSTR(mode_personal_text.as_ptr()))
+        .expect("Failed to insert personal mode menu item");
+    idx += 1;
+    InsertMenuW(hmenu, idx, MF_BYPOSITION | MF_SEPARATOR, 0, PCWSTR::null())
+        .expect("Failed to insert separator");
+    idx += 1;
+
     // Show idle status if idle-paused
     if is_idle_paused() {
         let idle_text = i18n::wide("tray.idle_paused");
@@ -224,6 +249,12 @@ pub unsafe extern "system" fn window_proc(
         WM_COMMAND => {
             let menu_id = (wparam.0 & 0xFFFF) as u16;
             match menu_id {
+                IDM_MODE_LEARNING => {
+                    crate::mode::switch_to(crate::mode::Mode::Learning);
+                }
+                IDM_MODE_PERSONAL => {
+                    crate::mode::switch_to(crate::mode::Mode::Personal);
+                }
                 IDM_PAUSE_TOGGLE => {
                     // Toggle pause state (no passcode required - it's a child feature)
                     match toggle_pause() {

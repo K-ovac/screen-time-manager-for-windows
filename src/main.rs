@@ -5,6 +5,7 @@
 
 #![windows_subsystem = "windows"]
 
+mod banner;
 mod blocking;
 mod constants;
 mod database;
@@ -13,9 +14,11 @@ mod dpi;
 mod i18n;
 mod media_activity;
 mod mini_overlay;
+mod mode;
 mod offline_code;
 mod overlay;
 mod telegram;
+mod tick;
 mod tray;
 mod user_check;
 mod whitelist;
@@ -101,6 +104,7 @@ fn main() {
         register_overlay_class(hinstance);
         register_blocking_class(hinstance);
         register_mini_overlay_class(hinstance);
+        banner::register_banner_class(hinstance);
 
         // Create a hidden window for message handling
         let hwnd = CreateWindowExW(
@@ -124,6 +128,7 @@ fn main() {
         create_blocking_overlay(hinstance);
         create_secondary_overlays(hinstance);  // Create overlays for secondary monitors
         create_mini_overlay(hinstance);
+        banner::create_banner_window(hinstance);
 
         // Initialize remaining time from database or daily limit
         let remaining = load_remaining_time().unwrap_or_else(|| {
@@ -137,8 +142,18 @@ fn main() {
         let session_active = database::get_session_active_time();
         mini_overlay::SESSION_ACTIVE_SECONDS.store(session_active, Ordering::SeqCst);
 
+        // Restore today's accumulated learning time
+        let learning_today = database::get_mode_time_today(mode::Mode::Learning.key());
+        mini_overlay::LEARNING_SECONDS_TODAY.store(learning_today, Ordering::SeqCst);
+
+        // Always start in Learning mode
+        mode::set(mode::Mode::Learning);
+
         // Show the mini overlay with remaining time
         show_mini_overlay();
+
+        // Show the startup notification banner
+        banner::show_learning_banner();
 
         // Restore a lesson/whitelist period that is still running
         whitelist::load_from_db();
@@ -146,8 +161,8 @@ fn main() {
         // Poll media playback in the background so it counts as activity
         media_activity::start_monitor();
 
-        // If time is already exhausted, show blocking overlay immediately
-        if remaining <= 0 && !whitelist::is_active() {
+        // If the active mode's limit is already exhausted, show blocking overlay immediately
+        if mode::is_limit_reached(mode::current()) && !whitelist::is_active() {
             let msg = database::get_blocking_message();
             blocking::show_blocking_overlay(&msg);
         }

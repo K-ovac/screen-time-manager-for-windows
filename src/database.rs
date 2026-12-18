@@ -53,6 +53,18 @@ pub fn init_database() -> Result<(), Box<dyn std::error::Error>> {
         [],
     )?;
 
+    // Per-day time breakdown by mode. Added as a separate table so existing
+    // databases keep their settings and history untouched.
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS time_by_mode (
+            date TEXT NOT NULL,
+            mode TEXT NOT NULL,
+            seconds INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (date, mode)
+        )",
+        [],
+    )?;
+
     // Default settings to initialize
     let defaults = [
         ("passcode", "0000"),
@@ -83,6 +95,9 @@ pub fn init_database() -> Result<(), Box<dyn std::error::Error>> {
         // Idle detection settings
         ("idle_enabled", "1"),              // 1 = enabled, 0 = disabled
         ("idle_timeout_minutes", "5"),      // Minutes of inactivity before auto-pause
+        // Learning mode settings
+        ("learning_limit_minutes", "180"),  // Daily learning cap in minutes; 0 = no cap
+        ("notify_mode_switch", "1"),        // 1 = notify parent when child switches to personal
     ];
 
     for (key, value) in defaults {
@@ -192,7 +207,7 @@ pub fn get_blocking_message() -> String {
 }
 
 /// Get the current local date as a string (YYYY-MM-DD)
-fn get_today_date() -> String {
+pub fn get_today_date() -> String {
     use windows::Win32::System::SystemInformation::GetLocalTime;
 
     let st = unsafe { GetLocalTime() };
@@ -389,6 +404,63 @@ pub fn get_idle_timeout_minutes() -> u32 {
         .and_then(|s| s.parse().ok())
         .unwrap_or(5)
         .max(1)
+}
+
+// ============================================================================
+// Learning Mode / Mode Time Functions
+// ============================================================================
+
+/// Daily learning cap in minutes (0 = no cap). Defaults to 180.
+pub fn get_learning_limit_minutes() -> u32 {
+    get_setting("learning_limit_minutes")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(180)
+}
+
+/// Whether the parent should be notified when the child switches to personal time.
+pub fn is_notify_mode_switch_enabled() -> bool {
+    get_setting("notify_mode_switch")
+        .map(|s| s == "1")
+        .unwrap_or(true)
+}
+
+/// Seconds spent in `mode` ("personal" or "learning") on the given date.
+pub fn get_mode_time(date: &str, mode: &str) -> i32 {
+    let guard = match DB_CONNECTION.lock() {
+        Ok(g) => g,
+        Err(_) => return 0,
+    };
+    let Some(conn) = guard.as_ref() else {
+        return 0;
+    };
+    conn.query_row(
+        "SELECT seconds FROM time_by_mode WHERE date = ?1 AND mode = ?2",
+        params![date, mode],
+        |row| row.get(0),
+    )
+    .unwrap_or(0)
+}
+
+/// Seconds spent in `mode` today.
+pub fn get_mode_time_today(mode: &str) -> i32 {
+    get_mode_time(&get_today_date(), mode)
+}
+
+/// Add elapsed seconds to today's time for `mode`.
+pub fn add_mode_time_today(mode: &str, seconds: i32) {
+    if seconds <= 0 {
+        return;
+    }
+    let date = get_today_date();
+    if let Ok(guard) = DB_CONNECTION.lock() {
+        if let Some(conn) = guard.as_ref() {
+            let _ = conn.execute(
+                "INSERT INTO time_by_mode (date, mode, seconds) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(date, mode) DO UPDATE SET seconds = seconds + excluded.seconds",
+                params![date, mode, seconds],
+            );
+        }
+    }
 }
 
 // ============================================================================

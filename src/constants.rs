@@ -14,6 +14,8 @@ pub const IDM_TODAYS_STATS: u16 = 1006;
 pub const IDM_PAUSE_TOGGLE: u16 = 1007;
 pub const IDM_EXTEND_15: u16 = 1008;
 pub const IDM_EXTEND_45: u16 = 1009;
+pub const IDM_MODE_LEARNING: u16 = 1010;
+pub const IDM_MODE_PERSONAL: u16 = 1011;
 
 // Mutex name for single instance
 pub const MUTEX_NAME: &str = "Global\\ScreenTimeManager_SingleInstance_7F3A9B2E";

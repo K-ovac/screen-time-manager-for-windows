@@ -103,6 +103,14 @@ pub fn get_remaining_seconds() -> i32 {
     REMAINING_SECONDS.load(Ordering::SeqCst)
 }
 
+/// Whether the blocking overlay is currently shown.
+pub fn is_blocking_active() -> bool {
+    BLOCKING_TEXT
+        .lock()
+        .map(|text| text.is_some())
+        .unwrap_or(false)
+}
+
 /// Timer IDs
 pub const TIMER_REASSERT_TOPMOST: usize = 2;
 pub const TIMER_COUNTDOWN: usize = 3;
