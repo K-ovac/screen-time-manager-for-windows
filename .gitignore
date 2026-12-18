@@ -1,2 +1,6 @@
 target
 .claude
+
+AGENTS_TASKS.md
+*.patch
+project_code.txt
