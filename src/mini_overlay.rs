@@ -45,8 +45,8 @@ pub const TIMER_MINI_UPDATE: usize = 10;
 pub const TIMER_MINI_HOVER: usize = 11;
 
 /// Mini overlay base dimensions (at 96 DPI / 100% scaling)
-const MINI_WIDTH_BASE: i32 = 150;
-const MINI_HEIGHT_BASE: i32 = 30;
+const MINI_WIDTH_BASE: i32 = 188;
+const MINI_HEIGHT_BASE: i32 = 38;
 /// Gap to the right edge of the work area
 const MINI_MARGIN_RIGHT_BASE: i32 = 20;
 /// Distance from the bottom of the work area (= top of the taskbar). Chosen so the timer
@@ -479,7 +479,7 @@ pub unsafe extern "system" fn mini_overlay_proc(
             // background plain anti-aliasing (4) avoids coloured fringes.
             let quality: u32 = if hovered { 5 } else { 4 };
             let hfont = CreateFontW(
-                scale(20), 0, 0, 0,
+                scale(25), 0, 0, 0,
                 FW_NORMAL.0 as i32,
                 0, 0, 0, 0, 0, 0, quality, 0,
                 w!("Segoe UI"),
@@ -490,7 +490,7 @@ pub unsafe extern "system" fn mini_overlay_proc(
 
             let mut wide_text: Vec<u16> = display_text.encode_utf16().collect();
             // Right-aligned with a small inner padding
-            rect.right -= scale(6);
+            rect.right -= scale(8);
 
             if !hovered {
                 // Thin dark shadow keeps the text readable on light wallpapers
