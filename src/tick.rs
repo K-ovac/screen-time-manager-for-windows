@@ -48,6 +48,7 @@ pub struct TickOutput {
     pub limit_reached: bool,
 }
 
+#[cfg(test)]
 impl TickInput {
     pub fn base(mode: Mode) -> Self {
         Self {
