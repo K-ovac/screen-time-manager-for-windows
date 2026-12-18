@@ -204,6 +204,17 @@ fn format_time_compact(seconds: i32) -> String {
     }
 }
 
+/// Format accumulated learning time as H:MM:SS
+fn format_time_learning(seconds: i32) -> String {
+    if seconds < 0 {
+        return String::from("--:--:--");
+    }
+    let hours = seconds / 3600;
+    let minutes = (seconds % 3600) / 60;
+    let secs = seconds % 60;
+    format!("{}:{:02}:{:02}", hours, minutes, secs)
+}
+
 /// Get color based on remaining time
 fn get_time_color(seconds: i32) -> u32 {
     if seconds < 0 {
@@ -440,7 +451,7 @@ pub unsafe extern "system" fn mini_overlay_proc(
 
             let mode_text = || match current_mode {
                 Mode::Personal => format_time_compact(remaining),
-                Mode::Learning => format!("{} {}", i18n::t("overlay.learning"), format_time_compact(learning)),
+                Mode::Learning => format!("{} {}", i18n::t("overlay.learning"), format_time_learning(learning)),
             };
             let mode_color = || match current_mode {
                 Mode::Personal => get_time_color(remaining),
