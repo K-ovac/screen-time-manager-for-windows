@@ -201,12 +201,10 @@ begin
     if RemoveSettings then
     begin
       Script :=
-        'Get-ChildItem -Path ''C:\Users'' -Directory -ErrorAction SilentlyContinue | ForEach-Object { ' +
-        'Remove-Item -Path (Join-Path $_.FullName ''.screen-time-manager'') -Recurse -Force -ErrorAction SilentlyContinue; ' +
-        'Remove-Item -Path (Join-Path $_.FullName ''AppData\Roaming\ScreenTimeManager'') -Recurse -Force -ErrorAction SilentlyContinue }';
+        'Get-ChildItem C:\Users -Directory -ErrorAction SilentlyContinue | ForEach-Object { ' +
+        'Remove-Item -Path (Join-Path $_.FullName ''AppData\Local\.screen-time-manager'') -Recurse -Force -ErrorAction SilentlyContinue }';
       RunPowerShell(Script);
       DelTree(ExpandConstant('{localappdata}\.screen-time-manager'), True, True, True);
-      DelTree(ExpandConstant('{userappdata}\ScreenTimeManager'), True, True, True);
     end;
   end;
 end;
