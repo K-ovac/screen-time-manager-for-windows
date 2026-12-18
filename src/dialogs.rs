@@ -932,13 +932,13 @@ pub unsafe fn show_settings_dialog(parent_hwnd: HWND) {
                 let learning_limit_label_text = i18n::wide("settings.learning_limit");
                 let learning_limit_label = CreateWindowExW(
                     WINDOW_EX_STYLE(0), w!("STATIC"), PCWSTR(learning_limit_label_text.as_ptr()),
-                    WS_CHILD | WS_VISIBLE, scale(25), y_pos + scale(2), scale(250), scale(20), hwnd, HMENU::default(), hinstance, None,
+                    WS_CHILD | WS_VISIBLE, scale(25), y_pos + scale(2), scale(300), scale(20), hwnd, HMENU::default(), hinstance, None,
                 );
                 if let Ok(h) = learning_limit_label { SendMessageW(h, WM_SETFONT, WPARAM(label_font.0 as usize), LPARAM(1)); }
                 let learning_limit_edit = CreateWindowExW(
                     WINDOW_EX_STYLE(0x200), w!("EDIT"), w!(""),
                     WS_CHILD | WS_VISIBLE | WS_BORDER | WINDOW_STYLE(ES_NUMBER as u32 | ES_CENTER as u32),
-                    scale(280), y_pos, scale(60), scale(22), hwnd, HMENU::default(), hinstance, None,
+                    scale(330), y_pos, scale(60), scale(22), hwnd, HMENU::default(), hinstance, None,
                 );
                 let mut learning_limit_hwnd = HWND::default();
                 if let Ok(h) = learning_limit_edit {
