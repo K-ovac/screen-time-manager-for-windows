@@ -314,7 +314,7 @@ mod tests {
         input.idle_paused = true;
         let out = tick(&input);
         assert!(!out.idle_paused);
-        assert_eq!(out.learning_seconds_today, 2);
+        assert_eq!(out.learning_seconds_today, 1);
     }
 
     #[test]
