@@ -397,6 +397,13 @@ fn check_idle_state() {
     let threshold_seconds = database::get_idle_timeout_minutes() * 60;
     let currently_idle_paused = IS_IDLE_PAUSED.load(Ordering::SeqCst);
 
+    // Playing media counts as activity and prevents the idle-based pause.
+    let idle_seconds = if crate::media_activity::is_media_playing_cached() {
+        0
+    } else {
+        idle_seconds
+    };
+
     if idle_seconds >= threshold_seconds {
         // User is idle - pause if not already paused (manual or idle)
         if !currently_idle_paused && !IS_PAUSED.load(Ordering::SeqCst) {

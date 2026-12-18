@@ -11,6 +11,7 @@ mod database;
 mod dialogs;
 mod dpi;
 mod i18n;
+mod media_activity;
 mod mini_overlay;
 mod offline_code;
 mod overlay;
@@ -141,6 +142,9 @@ fn main() {
 
         // Restore a lesson/whitelist period that is still running
         whitelist::load_from_db();
+
+        // Poll media playback in the background so it counts as activity
+        media_activity::start_monitor();
 
         // If time is already exhausted, show blocking overlay immediately
         if remaining <= 0 && !whitelist::is_active() {
