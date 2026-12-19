@@ -1,6 +1,6 @@
 # Screen Time Manager
 
-[English](README.md) | [Русский](README_RU.md) | **Deutsch**
+[English](../README.md) | [Русский](README_RU.md) | **Deutsch**
 
 Eine einfache Windows-App, um die Computerzeit Ihres Kindes zu verwalten. Legen Sie tägliche Limits fest – ist die Zeit abgelaufen, wird der Bildschirm gesperrt, bis Sie den Code eingeben.
 
@@ -50,19 +50,19 @@ Der Unterrichtsmodus (`/whitelist 90`, maximal 240 Minuten) ist eine separate Fu
 
 2. **Taskleisten-Symbol finden** - Suchen Sie das Uhrsymbol im Infobereich der Taskleiste (unten rechts auf dem Bildschirm, neben der Uhr).
 
-   ![Symbol in der Taskleiste](docs/images/tray.png)
+   ![Symbol in der Taskleiste](images/tray.png)
 
 3. **Menü öffnen** - Rechtsklick auf das Taskleisten-Symbol zeigt alle Optionen.
 
-   ![Taskleisten-Menü](docs/images/menu.png)
+   ![Taskleisten-Menü](images/menu.png)
 
 4. **Einstellungen öffnen** - Klicken Sie auf „Einstellungen...“ und geben Sie den Code ein (Standard: `0000`).
 
-   ![Codeeingabe](docs/images/passcode-entry.png)
+   ![Codeeingabe](images/passcode-entry.png)
 
 5. **Limits konfigurieren** - Legen Sie tägliche Zeitlimits und Warnungen fest und richten Sie optional die Telegram-Fernsteuerung ein.
 
-   ![Einstellungsdialog](docs/images/settings.png)
+   ![Einstellungsdialog](images/settings.png)
 
 6. **Code ändern** - Setzen Sie im Abschnitt „Code ändern“ etwas, das Ihr Kind nicht erraten kann!
 
@@ -72,7 +72,7 @@ Der Unterrichtsmodus (`/whitelist 90`, maximal 240 Minuten) ist eine separate Fu
 
 Ein Bildschirm „Zeit abgelaufen!“ erscheint und sperrt den gesamten Computer.
 
-![Sperrbildschirm](docs/images/lock-screen.png)
+![Sperrbildschirm](images/lock-screen.png)
 
 - **Verlängern-Schaltflächen** (+15, +30, +60 Min) - Code eingeben, um mehr Zeit zu gewähren
 - **Entsperren-Schaltfläche** - Code eingeben, um die Sperre vollständig aufzuheben

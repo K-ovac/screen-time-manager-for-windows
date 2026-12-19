@@ -1,6 +1,6 @@
 # Screen Time Manager
 
-**English** | [Русский](README_RU.md) | [Deutsch](README_DE.md)
+**English** | [Русский](docs/README_RU.md) | [Deutsch](docs/README_DE.md)
 
 A simple Windows app to manage your child's computer time. Set daily limits, and when time's up, the screen is blocked until you enter the passcode.
 
