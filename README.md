@@ -1,5 +1,7 @@
 # Screen Time Manager
 
+**English** | [Русский](README_RU.md) | [Deutsch](README_DE.md)
+
 A simple Windows app to manage your child's computer time. Set daily limits, and when time's up, the screen is blocked until you enter the passcode.
 
 No complicated setup. No special accounts needed. Just run it and configure your limits.
@@ -19,7 +21,26 @@ Confirmed to be effectively blocking Fortnite, Roblox and Minecraft.
 - **Shut Down Option** - Shut down the computer directly from the lock screen
 - **Works on All Monitors** - Blocks all connected screens
 - **One Account Only** - Can be tied to the child's Windows account, so it never limits the parent (see below)
+- **Learning and Personal Time Modes** - The app starts in Learning mode, where personal time is frozen and learning time is tracked against an optional daily cap. The child can switch modes without a passcode, and you get a Telegram notification when they switch to Personal Time
 - **Offline Codes** - One-time 6-digit codes from an authenticator app unlock the PC without internet or Telegram
+
+---
+
+## Learning and Personal Time Modes
+
+Screen Time Manager has two modes. It always starts in **Learning** mode, and the child can switch between them without a passcode.
+
+- **Learning** - The personal daily limit does not count down; the remaining personal time is frozen. Instead, the app tracks "Learning today" and compares it with an optional daily learning limit (set it in Settings; the default is 180 minutes, and `0` means no cap). When the learning limit is reached, the same lock screen appears as when personal time runs out.
+- **Personal Time** - The regular daily limit counts down as usual.
+
+**How to switch:**
+- On startup a small banner appears in the bottom-right corner with a **Personal Time** button; click it to switch. The banner hides itself after about 10 seconds.
+- In the tray menu, choose **Mode: Learning** or **Mode: Personal Time** (a checkmark shows the active mode).
+- From Telegram, send `/mode` to see the current mode, or `/mode learning` / `/mode personal` to switch. The inline menu also has **📚 Learning** and **🎮 Personal** buttons.
+
+In Personal Time, `/extend` and `/reduce` change the remaining personal time; in Learning mode they increase or decrease today's learning limit instead. The parent receives a Telegram notification whenever the child switches to Personal Time (enabled by default in Settings). Time spent in each mode is shown in Today's Stats and in the `/today` and `/history` Telegram commands.
+
+Lesson mode (`/whitelist 90`, max 240 minutes) is separate: it freezes both counters while active, and `/whitelist off` ends it early. Pausing and idle pausing also work in both modes and freeze both counters.
 
 ---
 
@@ -29,19 +50,19 @@ Confirmed to be effectively blocking Fortnite, Roblox and Minecraft.
 
 2. **Find the tray icon** - Look for the clock icon in the system tray (bottom-right of your screen, near the clock).
 
-   ![System tray icon](images/tray.png)
+   ![System tray icon](docs/images/tray.png)
 
 3. **Open the menu** - Right-click the tray icon to see all options.
 
-   ![Tray menu](images/menu.png)
+   ![Tray menu](docs/images/menu.png)
 
 4. **Open Settings** - Click "Settings..." and enter the passcode (default is `0000`).
 
-   ![Passcode entry](images/passcode-entry.png)
+   ![Passcode entry](docs/images/passcode-entry.png)
 
 5. **Configure your limits** - Set daily time limits, warning messages, and optionally set up Telegram remote control.
 
-   ![Settings dialog](images/settings.png)
+   ![Settings dialog](docs/images/settings.png)
 
 6. **Change the passcode** - Use the "Change Passcode" section to set something your child won't guess!
 
@@ -51,7 +72,7 @@ Confirmed to be effectively blocking Fortnite, Roblox and Minecraft.
 
 A "Time's Up!" screen appears that blocks the entire computer.
 
-![Lock screen](images/lock-screen.png)
+![Lock screen](docs/images/lock-screen.png)
 
 - **Extend buttons** (+15, +30, +60 min) - Enter passcode to grant more time
 - **Unlock button** - Enter passcode to remove the block completely
@@ -120,7 +141,7 @@ If the PC is offline or Telegram is unreachable, you can still extend time witho
 2. Add the key to an authenticator app on your phone (Google Authenticator, Aegis, 2FAS, ...) as a **time-based** key: 6 digits, 30 seconds, SHA-1.
 3. When the PC is locked, read the current 6-digit code to your child. They type it into the passcode field instead of the passcode and press an extend button.
 
-Each code works only once. Keep the phone's clock correct (automatic time). **Create a new key** from the same dialog if you suspect it leaked.
+The lock screen accepts the current code instead of the passcode for both extending time and unlocking, and it works entirely offline—no internet or Telegram is needed. Each code works only once. Keep the phone's clock correct (automatic time). **Create a new key** from the same dialog if you suspect it leaked.
 
 ---
 
